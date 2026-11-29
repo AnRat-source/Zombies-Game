@@ -1807,7 +1807,7 @@ function projectedUnitPick(sx,sy){let best=null,nearest=26*26;
  if(d<nearest){nearest=d;best=u}}return best}
 function zoomAt(delta,sx,sy){markZoomMoving();let p=screenToWorld(sx,sy),n=clamp(cam.zoom*Math.exp(-delta*.0012),NYC_MIN_ZOOM,1.85);cam.zoom=n;let q=screenToWorld(sx,sy);cam.x+=p.x-q.x;cam.y+=p.y-q.y;clampCamera()}
 function rounded(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
-function drawZone(z,c,opacity=1){if(z.hp<=0)return;c.save();c.globalAlpha=opacity;const f=z.hp/z.maxHp;c.fillStyle='rgba(94,206,178,.115)';const path=()=>{const pts=zoneVertices(z);c.beginPath();c.moveTo(pts[0].x,pts[0].y);for(const p of pts.slice(1))c.lineTo(p.x,p.y);c.closePath()};path();c.fill();
+function drawZone(z,c,opacity=1){if(z.hp<=0)return;c.save();c.globalAlpha=opacity;const f=z.hp/z.maxHp;c.fillStyle='rgba(94,206,178,.05)';const path=()=>{const pts=zoneVertices(z);c.beginPath();c.moveTo(pts[0].x,pts[0].y);for(const p of pts.slice(1))c.lineTo(p.x,p.y);c.closePath()};path();c.fill();
  c.strokeStyle=f<.3?'#d7926f':'#295a51';c.lineWidth=10;path();c.stroke();c.strokeStyle=f<.3?'#f2b685':'#8be5c4';c.lineWidth=4;path();c.stroke();
  // Clear real physical openings where user-placed gates sit.
  for(const g of gates){if(g.zoneId!==z.id)continue;c.save();c.lineWidth=13;c.strokeStyle='#a6bbb0';c.beginPath();if(g.side==='poly'){const co=Math.cos(g.angle),si=Math.sin(g.angle);c.moveTo(g.x-co*g.w/2,g.y-si*g.w/2);c.lineTo(g.x+co*g.w/2,g.y+si*g.w/2)}else if(g.side==='top'||g.side==='bottom'){c.moveTo(g.x-g.w*.5,g.y);c.lineTo(g.x+g.w*.5,g.y)}else{c.moveTo(g.x,g.y-g.w*.5);c.lineTo(g.x,g.y+g.w*.5)}c.stroke();c.restore()}
@@ -1897,7 +1897,7 @@ class CityRenderer{
  constructor(){
   this.canvas=document.createElement('canvas');this.canvas.id='world3d';canvas.parentElement.insertBefore(this.canvas,canvas);
   this.gl=this.canvas.getContext('webgl2',{alpha:false,antialias:deviceProfile.antialias,preserveDrawingBuffer:false,depth:true,powerPreference:'high-performance'});
-  this.ready=false;this.staticData=null;this.staticCount=0;this.needsBuild=true;this.palette=new Map();this.dynamic=[];this.dynamicUpload=null;this.lodData=null;this.lodCount=0;this.softwareChunks=null;this.polyData=new Float32Array();this.polyCount=0;this.heatWorldW=0;this.heatWorldH=0;
+  this.ready=false;this.staticData=null;this.staticCount=0;this.needsBuild=true;this.palette=new Map();this.dynamic=[];this.dynamicUpload=null;this.lodData=null;this.lodCount=0;this.softwareChunks=null;this.polyData=new Float32Array();this.polyCount=0;this.heatWorldW=0;this.heatWorldH=0;this.markerBuffer=null;this.markerVao=null;this.markerUpload=null;
   if(!this.gl){this.ctx2=this.canvas.getContext('2d');this.software=true;this.ready=true;return;}
   try{this.setup();this.ready=true}catch(e){console.error('WebGL3D setup failed; using projected 3D fallback',e);this.canvas.remove();this.canvas=document.createElement('canvas');this.canvas.id='world3d';canvas.parentElement.insertBefore(this.canvas,canvas);this.gl=null;this.ctx2=this.canvas.getContext('2d');this.software=true;this.ready=true;this.needsBuild=true}
  }
@@ -2013,6 +2013,26 @@ class CityRenderer{
   gl.linkProgram(rp);if(!gl.getProgramParameter(rp,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(rp));this.roadProgram=rp;this.roadUniforms={focus:gl.getUniformLocation(rp,'uFocus'),resolution:gl.getUniformLocation(rp,'uResolution'),zoom:gl.getUniformLocation(rp,'uZoom'),yaw:gl.getUniformLocation(rp,'uYaw'),tilt:gl.getUniformLocation(rp,'uTilt'),depthRange:gl.getUniformLocation(rp,'uDepthRange'),road:gl.getUniformLocation(rp,'uRoad')};
   this.roadPlaneBuffer=gl.createBuffer();this.roadPlaneVao=gl.createVertexArray();gl.bindVertexArray(this.roadPlaneVao);gl.bindBuffer(gl.ARRAY_BUFFER,this.roadPlaneBuffer);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,16,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,2,gl.FLOAT,false,16,8);
   this.roadTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.roadTexture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));this.roadSource=null;
+  // Mobile crowd markers are GPU points placed on the same depth buffer as
+  // buildings, so a street crowd never draws through a tower or a wall.
+  const markerVs=`#version 300 es
+  precision highp float;layout(location=0) in vec4 aMarker;layout(location=1) in vec3 aColor;
+  uniform vec2 uFocus,uResolution;uniform float uZoom,uYaw,uTilt,uDepthRange,uPixelRatio;out vec3 vColor;
+  void main(){vec2 d=aMarker.xy-uFocus;float cy=cos(uYaw),sy=sin(uYaw),st=sin(uTilt),ct=cos(uTilt);
+   float rx=d.x*cy-d.y*sy,ry=d.x*sy+d.y*cy;
+   gl_Position=vec4(rx*uZoom*2.0/uResolution.x,-(ry*st-aMarker.z*ct)*uZoom*2.0/uResolution.y,-(ry*ct+aMarker.z*st)/uDepthRange,1.0);
+   gl_PointSize=max(1.0,aMarker.w*uPixelRatio);vColor=aColor;}`;
+  const markerFs=`#version 300 es
+  precision mediump float;in vec3 vColor;out vec4 fragColor;
+  void main(){vec2 d=gl_PointCoord*2.0-1.0;if(dot(d,d)>1.0)discard;fragColor=vec4(vColor,1.0);}`;
+  const mp=gl.createProgram();for(const [src,type] of [[markerVs,gl.VERTEX_SHADER],[markerFs,gl.FRAGMENT_SHADER]]){
+   const shader=gl.createShader(type);gl.shaderSource(shader,src);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));gl.attachShader(mp,shader);gl.deleteShader(shader)
+  }
+  gl.linkProgram(mp);if(!gl.getProgramParameter(mp,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(mp));this.markerProgram=mp;
+  this.markerUniforms={focus:gl.getUniformLocation(mp,'uFocus'),resolution:gl.getUniformLocation(mp,'uResolution'),zoom:gl.getUniformLocation(mp,'uZoom'),yaw:gl.getUniformLocation(mp,'uYaw'),tilt:gl.getUniformLocation(mp,'uTilt'),depthRange:gl.getUniformLocation(mp,'uDepthRange'),pixelRatio:gl.getUniformLocation(mp,'uPixelRatio')};
+  this.markerBuffer=gl.createBuffer();this.markerVao=gl.createVertexArray();gl.bindVertexArray(this.markerVao);gl.bindBuffer(gl.ARRAY_BUFFER,this.markerBuffer);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,28,0);
+  gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,28,16);
   gl.bindVertexArray(this.vao);
  }
  parseColor(color){if(Array.isArray(color))return color;let v=this.palette.get(color);if(v)return v;
@@ -2118,11 +2138,12 @@ class CityRenderer{
  }
  addSegment(list,x1,y1,x2,y2,z,height,width,color){const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);if(len<.2)return;this.box(list,(x1+x2)/2,(y1+y2)/2,z,len,width,height,color,Math.atan2(dy,dx))}
  makeZoneWalls(list,z){const box=(...v)=>this.box(list,...v);
-  if(z.verts){const v=zoneVertices(z),area=zoneArea(z),grid=Math.max(24,Math.sqrt(area/180));for(let yy=z.y+grid*.5;yy<z.y+z.h;yy+=grid)for(let xx=z.x+grid*.5;xx<z.x+z.w;xx+=grid)if(isInZone(xx,yy,z,-grid*.35))box(xx,yy,.1,grid*.97,grid*.97,.7,'#3b9279');
+  // The shelter floor is drawn as a translucent projected overlay. Keeping it
+  // out of the opaque 3D batch lets streets and buildings remain readable.
+  if(z.verts){const v=zoneVertices(z);
    for(let i=0;i<v.length;i++){const a=v[i],b=v[(i+1)%v.length],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len<2)continue;const cuts=gates.filter(g=>g.zoneId===z.id&&g.side==='poly'&&g.edgeIndex===i&&g.hp>0).map(g=>clamp(((g.x-a.x)*dx+(g.y-a.y)*dy)/len,0,len)).sort((x,y)=>x-y);let last=0;const part=(lo,hi)=>{if(hi-lo<=1)return;this.addSegment(list,a.x+dx*lo/len,a.y+dy*lo/len,a.x+dx*hi/len,a.y+dy*hi/len,5.5,11,3,'#79d9ba')};for(const q of cuts){part(last,Math.max(last,q-18));last=Math.max(last,q+18)}part(last,len)}
    for(const g of gates.filter(g=>g.zoneId===z.id)){box(g.x,g.y,3,36,6,5,g.hp>0?'#f2c67d':'#8d5150',g.angle||0);const co=Math.cos(g.angle||0),si=Math.sin(g.angle||0);for(const off of [-18,18])box(g.x+co*off,g.y+si*off,8,5,5,16,'#c6e6ce')}
    return}
-box(z.x+z.w*.5,z.y+z.h*.5,.25,z.w,z.h,.7,'#3b9279');
   const lines=[['top',z.x,z.y,z.x+z.w,z.y],['bottom',z.x,z.y+z.h,z.x+z.w,z.y+z.h],['left',z.x,z.y,z.x,z.y+z.h],['right',z.x+z.w,z.y,z.x+z.w,z.y+z.h]];
   for(const [side,x1,y1,x2,y2] of lines){const vertical=side==='left'||side==='right',lo=vertical?y1:x1,hi=vertical?y2:x2;
    const cuts=gates.filter(g=>g.zoneId===z.id).map(g=>({g,a:vertical?g.y:g.x})).filter(o=>o.g.side===side&&o.g.hp>0).map(o=>[o.a-18,o.a+18]).sort((a,b)=>a[0]-b[0]);
@@ -2204,8 +2225,8 @@ box(z.x+z.w*.5,z.y+z.h*.5,.25,z.w,z.h,.7,'#3b9279');
    if(Math.abs(dx*cs-dy*sn)<sx+rad&&Math.abs(dx*sn+dy*cs)<sy+rad)this.makeZoneWalls(a,z)
   }
   for(const w of walls)if(w.hp>0&&inView((w.ax+w.bx)/2,(w.ay+w.by)/2)){this.addSegment(a,w.ax,w.ay,w.bx,w.by,5,10,6,w.hp/w.maxHp<.35?'#a36d5e':'#c5b07f');box(w.ax,w.ay,7,5.5,5.5,14,'#4b5c59');box(w.bx,w.by,7,5.5,5.5,14,'#4b5c59')}
-  // On touch devices, moving residents are painted by drawEntityOverlay() as
-  // simple canvas blips. Avoid generating their multi-box 3D meshes entirely.
+  // On touch devices, moving residents are drawn as depth-tested GPU dots by
+  // renderCrowdMarkers(), so skip their multi-box 3D meshes entirely.
   if(!useEntityOverlay()){
   const detail=cam.zoom>(deviceProfile.constrained ? .64 : .46),visualScale=deviceProfile.visualScale;
   // At neighborhood zoom draw EVERY nearby moving cohort, not every Nth
@@ -2353,8 +2374,9 @@ box(z.x+z.w*.5,z.y+z.h*.5,.25,z.w,z.h,.7,'#3b9279');
    items.push({poly:b,depth:depth(b.cx,b.cy)});if(polySeen>2500)break;
   }
   for(let i=0;i<data.length;i+=10)if(visible(data[i],data[i+1]))items.push({a:data,i,depth:depth(data[i],data[i+1])});
+  if(useEntityOverlay())visitCrowdMarkers((x,y,z,color,size)=>{if(visible(x,y))items.push({marker:{x,y,z,color,size},depth:depth(x,y)+z*.05})});
   items.sort((a,b)=>a.depth-b.depth);
-  for(const v of items){if(v.poly)this.softPolygon(c,v.poly);else this.softBox(c,v.a.subarray?v.a.subarray(v.i,v.i+10):v.a.slice(v.i,v.i+10))}
+  for(const v of items){if(v.marker){const p=project3D(v.marker.x,v.marker.y,v.marker.z),s=v.marker.size;c.fillStyle=v.marker.color.css;c.fillRect(Math.round(p.x-s*.5),Math.round(p.y-s*.5),s,s)}else if(v.poly)this.softPolygon(c,v.poly);else this.softBox(c,v.a.subarray?v.a.subarray(v.i,v.i+10):v.a.slice(v.i,v.i+10))}
  }
 
  bindInstances(buffer,instanceOffset=0){const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
@@ -2362,6 +2384,21 @@ box(z.x+z.w*.5,z.y+z.h*.5,.25,z.w,z.h,.7,'#3b9279');
  uploadDynamic(data){const gl=this.gl,needed=data.length;
   if(!this.dynamicUpload||this.dynamicUpload.length<needed){const capacity=Math.max(1024,2**Math.ceil(Math.log2(needed)));this.dynamicUpload=new Float32Array(capacity);gl.bindBuffer(gl.ARRAY_BUFFER,this.dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,capacity*4,gl.DYNAMIC_DRAW)}
   this.dynamicUpload.set(data,0);gl.bindBuffer(gl.ARRAY_BUFFER,this.dynamicBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,this.dynamicUpload,0,needed);return needed/10;
+ }
+ uploadCrowdMarkers(){
+  if(!useEntityOverlay())return 0;
+  const gl=this.gl,needed=Math.max(1,(people.length+zombies.length)*7);
+  if(!this.markerUpload||this.markerUpload.length<needed){const capacity=Math.max(1024,2**Math.ceil(Math.log2(needed)));this.markerUpload=new Float32Array(capacity);gl.bindBuffer(gl.ARRAY_BUFFER,this.markerBuffer);gl.bufferData(gl.ARRAY_BUFFER,capacity*4,gl.DYNAMIC_DRAW)}
+  let count=0;
+  visitCrowdMarkers((x,y,z,color,size)=>{const i=count*7;this.markerUpload[i]=x;this.markerUpload[i+1]=y;this.markerUpload[i+2]=z;this.markerUpload[i+3]=size;this.markerUpload[i+4]=color.r;this.markerUpload[i+5]=color.g;this.markerUpload[i+6]=color.b;count++});
+  if(!count)return 0;
+  gl.bindBuffer(gl.ARRAY_BUFFER,this.markerBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,this.markerUpload,0,count*7);return count;
+ }
+ renderCrowdMarkers(uniforms){
+  const count=this.uploadCrowdMarkers();if(!count)return;
+  const gl=this.gl;gl.useProgram(this.markerProgram);gl.bindVertexArray(this.markerVao);uniforms(this.markerUniforms);gl.uniform1f(this.markerUniforms.pixelRatio,dpr);
+  gl.depthMask(false);gl.drawArrays(gl.POINTS,0,count);gl.depthMask(true);
+  gl.useProgram(this.program);gl.bindVertexArray(this.vao);uniforms(this.uniforms);
  }
  syncRoadPlane(){const source=nycRoadTexture,bounds=nycRoadTextureBounds;if(this.roadSource===source&&this.roadBounds===bounds)return!!source;const gl=this.gl;this.roadSource=source;this.roadBounds=bounds;
   gl.bindTexture(gl.TEXTURE_2D,this.roadTexture);if(!source||!bounds){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));return false}
@@ -2391,6 +2428,7 @@ box(z.x+z.w*.5,z.y+z.h*.5,.25,z.w,z.h,.7,'#3b9279');
   if(this.polyCount){gl.useProgram(this.polyProgram);gl.bindVertexArray(this.polyVao);uniforms(this.polyUniforms);
    gl.drawArrays(gl.TRIANGLES,0,this.polyCount);gl.useProgram(this.program);gl.bindVertexArray(this.vao);uniforms(this.uniforms)}
   const data=this.drawDynamic();if(data.length){const count=this.uploadDynamic(data);this.bindInstances(this.dynamicBuffer);gl.drawArraysInstanced(gl.TRIANGLES,0,36,count)}
+  this.renderCrowdMarkers(uniforms);
  }}
 const world3D=new CityRenderer();
 // World-space weapon ranges, projected onto the actual 3D ground plane rather
@@ -2440,7 +2478,7 @@ function paintHordeTexture(){
   for(const b of cells){const radius=Math.max(3.5,clamp(base+Math.sqrt(b.count)*spread,base,kind==='civilian'?220:260)*scale*heatState.glowScale),x=b.x/W*surface.width,y=b.y/H*surface.height;c.globalAlpha=alpha*Math.min(1,.62+Math.log2(b.count+1)*.10);c.drawImage(stamp,x-radius,y-radius,radius*2,radius*2)}c.restore()};
  // Red horde stamps are source-over and drawn last, so infection always wins
  // visual priority over a civilian crowd occupying the same area.
- paint(heatState.civilianCells,'civilian',54,10,.16);paint(heatState.cells,'zombie',50,10,.52*heatState.hordeOpacity);
+ paint(heatState.civilianCells,'civilian',54,10,.10);paint(heatState.cells,'zombie',50,10,.68*heatState.hordeOpacity);
  heatState.dirty=true;
 }
 function updateZombieHeatmap(now=performance.now()){
@@ -2479,31 +2517,41 @@ function drawSoftwareGroundHeat(c){
  const f=cameraFocus(),cs=Math.cos(camera3D.yaw),sn=Math.sin(camera3D.yaw),st=Math.sin(camera3D.tilt),A=cs*cam.zoom,B=sn*st*cam.zoom,C=-sn*cam.zoom,D=cs*st*cam.zoom;
  c.save();c.globalAlpha=.82;c.setTransform(dpr*A,dpr*B,dpr*C,dpr*D,dpr*(cw/2-A*f.x-C*f.y),dpr*(ch/2-B*f.x-D*f.y));c.drawImage(heatState.canvas,0,0,W,H);c.restore();
 }
-function drawEntityOverlay(){
- if(!useEntityOverlay())return;
- // Mobile crowds are a screen-space tactical pass: every visible live cohort
- // gets one marker, regardless of zoom. The marker is deliberately in CSS
- // pixels, so pinch zoom never makes civilians and infected grow or shrink.
+function crowdOverlayBounds(){
  const focus=cameraFocus(),tilt=Math.max(.56,Math.sin(camera3D.tilt)),radius=Math.hypot(cw,ch)/(Math.max(.055,cam.zoom)*tilt)*.72+110,
-  x0=Math.max(0,Math.floor((focus.x-radius)/CELL)),x1=Math.min(GRIDCOLS-1,Math.ceil((focus.x+radius)/CELL)),y0=Math.max(0,Math.floor((focus.y-radius)/CELL)),y1=Math.min(Math.ceil(H/CELL)-1,Math.ceil((focus.y+radius)/CELL)),local=(x1-x0+1)*(y1-y0+1)<2400,
-  dotSide=2;
- const paint=(grid,items,color,z,skipIncubating=false)=>{
-  const add=item=>{if(!item.alive||(skipIncubating&&item.incubate>0))return;const p=project3D(item.x,item.y,z);if(p.x<-dotSide||p.x>cw+dotSide||p.y<-dotSide||p.y>ch+dotSide)return;ctx.rect(Math.round(p.x-dotSide*.5),Math.round(p.y-dotSide*.5),dotSide,dotSide)};
-  ctx.fillStyle=color;ctx.beginPath();
-  // At close range the spatial grid avoids testing actors outside the camera.
-  // When the city fits on screen, scan the live arrays instead of sampling them:
-  // it is both cheaper than walking an enormous empty NYC grid and complete.
-  if(local){for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++)for(const item of grid.get(gx+gy*GRIDCOLS)||[])add(item)}
+  x0=Math.max(0,Math.floor((focus.x-radius)/CELL)),x1=Math.min(GRIDCOLS-1,Math.ceil((focus.x+radius)/CELL)),y0=Math.max(0,Math.floor((focus.y-radius)/CELL)),y1=Math.min(Math.ceil(H/CELL)-1,Math.ceil((focus.y+radius)/CELL));
+ return{focus,radius,x0,x1,y0,y1,local:(x1-x0+1)*(y1-y0+1)<2400};
+}
+function crowdMarkerSize(x,y,view){
+ // Zoom is the orthographic camera's distance control. Markers grow smoothly
+ // as the camera comes closer, while actors farther from its focus stay a bit
+ // smaller to retain depth cues across a pitched/orbited view.
+ const radial=clamp(Math.hypot(x-view.focus.x,y-view.focus.y)/Math.max(1,view.radius),0,1.25),cameraScale=.95+Math.sqrt(Math.max(.025,cam.zoom))*2.55;
+ return clamp(cameraScale*(1-radial*.24),1.1,4.25);
+}
+function visitCrowdMarkers(visitor){
+ if(!useEntityOverlay())return;
+ const view=crowdOverlayBounds(),visit=(grid,items,z,color,skipIncubating=false)=>{
+  const add=item=>{if(!item.alive||(skipIncubating&&item.incubate>0))return;visitor(item.x,item.y,z,color,crowdMarkerSize(item.x,item.y,view))};
+  // Nearby views use the spatial grid. When an entire city fits on screen,
+  // walking the live actor arrays is complete and avoids scanning empty NYC cells.
+  if(view.local){for(let gy=view.y0;gy<=view.y1;gy++)for(let gx=view.x0;gx<=view.x1;gx++)for(const item of grid.get(gx+gy*GRIDCOLS)||[])add(item)}
   else for(const item of items)add(item);
-  ctx.fill();
  };
- ctx.save();ctx.globalAlpha=.94;paint(civGrid,people,'#d7f2e6',4);paint(zombieGrid,zombies,'#ef6965',5,true);ctx.restore();
+ visit(civGrid,people,1.1,{r:.843,g:.949,b:.902,css:'#d7f2e6'});
+ visit(zombieGrid,zombies,1.35,{r:.937,g:.412,b:.396,css:'#ef6965'},true);
+}
+function drawZoneFloors(){
+ if(!zones.length)return;
+ ctx.save();ctx.fillStyle='rgba(94,206,178,.045)';
+ for(const z of zones){if(z.hp<=0)continue;const v=zoneVertices(z);ctx.beginPath();for(let i=0;i<v.length;i++){const p=project3D(v[i].x,v[i].y,.22);if(i)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y)}ctx.closePath();ctx.fill()}
+ ctx.restore();
 }
 function drawWorldOverlay(){
 
  if(!world3D.ready)return drawLegacyCanvas();
  world3D.render();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cw,ch);
- ctx.save();ctx.textBaseline='middle';drawEntityOverlay();render3DRanges();
+ ctx.save();ctx.textBaseline='middle';drawZoneFloors();render3DRanges();
  if(isNYC()&&cam.zoom<.58){
    for(const b of NYC_BOROUGHS){if(!nycUnlocked(b.name))continue;
     const lonlat={Manhattan:[-73.966,40.782],Brooklyn:[-73.957,40.646],Queens:[-73.833,40.758],Bronx:[-73.864,40.864],'Staten Island':[-74.166,40.574]}[b.name];
@@ -2564,7 +2612,7 @@ function snapZone(r){
  if(y2-y1<SAFE_GRID*3)y2=clamp(y1+SAFE_GRID*3,y1+SAFE_GRID*3,H-SAFE_GRID);
  return{x:x1,y:y1,w:x2-x1,h:y2-y1}
 }
-function minimap(){if(!mc||mini.width<4)return;const w=mini.width,h=mini.height;mc.clearRect(0,0,w,h);mc.drawImage(staticMap,0,0,staticMap.width,staticMap.height,0,0,w,h);mc.fillStyle='#80e1d455';for(const z of zones){if(z.hp>0){mc.beginPath();const v=zoneVertices(z);mc.moveTo(v[0].x/VIS_W*w,v[0].y/VIS_H*h);for(const p of v.slice(1))mc.lineTo(p.x/VIS_W*w,p.y/VIS_H*h);mc.closePath();mc.fill()}}
+function minimap(){if(!mc||mini.width<4)return;const w=mini.width,h=mini.height;mc.clearRect(0,0,w,h);mc.drawImage(staticMap,0,0,staticMap.width,staticMap.height,0,0,w,h);mc.fillStyle='#80e1d42e';for(const z of zones){if(z.hp>0){mc.beginPath();const v=zoneVertices(z);mc.moveTo(v[0].x/VIS_W*w,v[0].y/VIS_H*h);for(const p of v.slice(1))mc.lineTo(p.x/VIS_W*w,p.y/VIS_H*h);mc.closePath();mc.fill()}}
  const peopleStride=people.length>4000?(deviceProfile.constrained?14:8):3,zombieStride=Math.max(1,Math.ceil(zombies.length/(deviceProfile.constrained?280:650)));
  mc.fillStyle='#e3e8d1';for(let i=0;i<people.length;i+=peopleStride){const p=people[i];if(!p.alive)continue;mc.fillRect(p.x/VIS_W*w,p.y/VIS_H*h,1.3,1.3)}mc.fillStyle='#e27372';for(let i=0;i<zombies.length;i+=zombieStride){const z=zombies[i];if(z.alive)mc.fillRect(z.x/VIS_W*w-1,z.y/VIS_H*h-1,2.3,2.3)}mc.strokeStyle='#f4fef8';mc.lineWidth=1.8;mc.strokeRect(cam.x/VIS_W*w,cam.y/VIS_H*h,cw/cam.zoom/VIS_W*w,ch/cam.zoom/VIS_H*h)}
 function renderUI(force=false){const aliveCount=livingPopulation(),total=initialPopulation;let pct=survivalPercent(),safeIntegrity=zones.length?Math.round(zones.reduce((a,z)=>a+Math.max(0,z.hp),0)/zones.reduce((a,z)=>a+z.maxHp,0)*100):100;
