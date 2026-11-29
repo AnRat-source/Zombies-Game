@@ -135,3 +135,13 @@ main{min-width:0;position:relative;flex:1;overflow:hidden;background:#122027}#wo
  .sidebar .tools{height:124px;min-height:124px;gap:7px;padding:7px 10px 9px;overflow-x:auto;overflow-y:hidden}.sidebar .tool{flex:0 0 108px;min-width:108px;min-height:108px;height:108px;gap:4px;padding:8px;border-radius:10px;box-shadow:0 4px 10px #0005}.sidebar .tool::before{height:2px}.sidebar .tool-icon{width:33px;height:33px;flex-basis:33px;border-radius:8px}.sidebar .tool-icon svg{width:25px;height:25px}.sidebar .tool-title{font-size:10px;line-height:1.05}.sidebar .tool-description,.sidebar .shortcut{display:none}.sidebar .tool-price{margin-top:auto;padding-top:4px;font-size:10px}
 }
 @media(max-width:390px){.sidebar{bottom:calc(121px + env(safe-area-inset-bottom));height:154px;max-height:154px}.sidebar .mobile-command-tabs{height:38px;min-height:38px;padding-left:6px;padding-right:6px}.sidebar .tools{height:116px;min-height:116px;padding:5px 8px 7px}.sidebar .tool{flex-basis:98px;min-width:98px;height:102px;min-height:102px}.sidebar .tool-icon{width:29px;height:29px;flex-basis:29px}}
+
+/* Keep the deploy rail behind the permanent thumb controls. The Start button
+   and command dock always win both visually and for touch hit-testing. */
+@media(max-width:900px){
+ .sidebar{z-index:17;bottom:calc(var(--mobile-dock) + 62px);height:134px;max-height:134px;border-radius:15px 15px 0 0;pointer-events:auto}
+ #mobileDock{z-index:20}#bottomBar{z-index:21}
+ .sidebar .mobile-command-tabs{height:36px;min-height:36px;padding:3px 8px}.sidebar .mobile-command-tabs button{min-height:29px;font-size:7px}
+ .sidebar .tools{height:96px;min-height:96px;padding:5px 9px 7px;gap:6px}.sidebar .tool{flex-basis:96px;min-width:96px;height:84px;min-height:84px;padding:6px 7px;border-radius:9px}.sidebar .tool-icon{width:27px;height:27px;flex-basis:27px;border-radius:7px}.sidebar .tool-icon svg{width:21px;height:21px}.sidebar .tool-title{font-size:9px}.sidebar .tool-price{font-size:9px}
+}
+@media(max-width:390px){.sidebar{bottom:calc(var(--mobile-dock) + 60px);height:126px;max-height:126px}.sidebar .mobile-command-tabs{height:34px;min-height:34px;padding:2px 6px}.sidebar .mobile-command-tabs button{min-height:28px;font-size:6.5px}.sidebar .tools{height:90px;min-height:90px;padding:4px 7px 5px}.sidebar .tool{flex-basis:88px;min-width:88px;height:80px;min-height:80px;padding:5px 6px}.sidebar .tool-icon{width:24px;height:24px;flex-basis:24px}.sidebar .tool-icon svg{width:19px;height:19px}.sidebar .tool-title{font-size:8px}.sidebar .tool-price{font-size:8px}}

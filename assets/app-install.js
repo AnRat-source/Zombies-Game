@@ -12,6 +12,6 @@
   installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;setVisible(false);
  });
  if('serviceWorker'in navigator)window.addEventListener('load',()=>{
-  navigator.serviceWorker.register(new URL('../service-worker.js',scriptUrl)).catch(error=>console.warn('Offline cache unavailable',error));
+  navigator.serviceWorker.register(new URL('../service-worker.js',scriptUrl),{updateViaCache:'none'}).then(registration=>registration.update()).catch(error=>console.warn('Offline cache unavailable',error));
  });
 })();

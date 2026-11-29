@@ -367,7 +367,8 @@ function nycSnapToBorough(p,borough){if(!borough)return nycSnapToShore(p,true);
 function nycBridgeDistance(x,y,b){let vx=b.bx-b.ax,vy=b.by-b.ay,m=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1,((x-b.ax)*vx+(y-b.ay)*vy)/m));return Math.hypot(x-(b.ax+vx*t),y-(b.ay+vy*t))}
 function nycCoastPath(c,allBoroughs=false){const scale=nycScale();for(const b of NYC_BOROUGHS){if(!allBoroughs&&!nycUnlocked(b.name))continue;c.moveTo(b.poly[0].x*scale,b.poly[0].y*scale);for(let i=1;i<b.poly.length;i++)c.lineTo(b.poly[i].x*scale,b.poly[i].y*scale);c.closePath()}}
 
-let activeMap='classic',chosenMap='nyc';
+// Classic is the fast, familiar default. NYC remains an opt-in map choice.
+let activeMap='classic',chosenMap='classic';
 const validMap=id=>Object.hasOwn(MAPS,id)?id:'classic';
 let W=2400,H=1560,VIS_W=2400,VIS_H=1560,XROADS=BASE_X.slice(),YROADS=BASE_Y.slice(),VIS_XROADS=BASE_X.slice(),VIS_YROADS=BASE_Y.slice();
 function sizeForStage(sc){if(isNYC()){
