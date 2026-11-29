@@ -2481,21 +2481,23 @@ function drawSoftwareGroundHeat(c){
 }
 function drawEntityOverlay(){
  if(!useEntityOverlay())return;
- // A screen-space blip pass is deliberately capped and spatially culled. It
- // tracks the live simulation every frame without rebuilding 3D people/zombies.
+ // Mobile crowds are a screen-space tactical pass: every visible live cohort
+ // gets one marker, regardless of zoom. The marker is deliberately in CSS
+ // pixels, so pinch zoom never makes civilians and infected grow or shrink.
  const focus=cameraFocus(),tilt=Math.max(.56,Math.sin(camera3D.tilt)),radius=Math.hypot(cw,ch)/(Math.max(.055,cam.zoom)*tilt)*.72+110,
   x0=Math.max(0,Math.floor((focus.x-radius)/CELL)),x1=Math.min(GRIDCOLS-1,Math.ceil((focus.x+radius)/CELL)),y0=Math.max(0,Math.floor((focus.y-radius)/CELL)),y1=Math.min(Math.ceil(H/CELL)-1,Math.ceil((focus.y+radius)/CELL)),local=(x1-x0+1)*(y1-y0+1)<2400,
-  scale=deviceProfile.constrained ? .62 : 1;
- const paint=(grid,items,cap,color,z,skipIncubating=false)=>{
-  let drawn=0,r=cam.zoom>.38?2.05:cam.zoom>.15?1.65:1.25;
-  const add=item=>{if(drawn>=cap||!item.alive||(skipIncubating&&item.incubate>0))return;const p=project3D(item.x,item.y,z);if(p.x<-5||p.x>cw+5||p.y<-5||p.y>ch+5)return;ctx.rect(Math.round(p.x-r),Math.round(p.y-r),Math.ceil(r*2),Math.ceil(r*2));drawn++};
+  dotSide=2;
+ const paint=(grid,items,color,z,skipIncubating=false)=>{
+  const add=item=>{if(!item.alive||(skipIncubating&&item.incubate>0))return;const p=project3D(item.x,item.y,z);if(p.x<-dotSide||p.x>cw+dotSide||p.y<-dotSide||p.y>ch+dotSide)return;ctx.rect(Math.round(p.x-dotSide*.5),Math.round(p.y-dotSide*.5),dotSide,dotSide)};
   ctx.fillStyle=color;ctx.beginPath();
-  if(local){outer:for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++){for(const item of grid.get(gx+gy*GRIDCOLS)||[])add(item);if(drawn>=cap)break outer}}
-  else{const stride=Math.max(1,Math.ceil(items.length/Math.max(1,cap*1.25)));for(let i=0;i<items.length&&drawn<cap;i+=stride)add(items[i])}
+  // At close range the spatial grid avoids testing actors outside the camera.
+  // When the city fits on screen, scan the live arrays instead of sampling them:
+  // it is both cheaper than walking an enormous empty NYC grid and complete.
+  if(local){for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++)for(const item of grid.get(gx+gy*GRIDCOLS)||[])add(item)}
+  else for(const item of items)add(item);
   ctx.fill();
  };
- const civCap=Math.max(120,Math.round((cam.zoom<.08?240:cam.zoom<.24?410:640)*scale)),zombieCap=Math.max(150,Math.round((cam.zoom<.08?280:cam.zoom<.24?470:760)*scale));
- ctx.save();ctx.globalAlpha=.94;paint(civGrid,people,civCap,'#d7f2e6',4);paint(zombieGrid,zombies,zombieCap,'#ef6965',5,true);ctx.restore();
+ ctx.save();ctx.globalAlpha=.94;paint(civGrid,people,'#d7f2e6',4);paint(zombieGrid,zombies,'#ef6965',5,true);ctx.restore();
 }
 function drawWorldOverlay(){
 
