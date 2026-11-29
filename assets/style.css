@@ -180,3 +180,26 @@ main{min-width:0;position:relative;flex:1;overflow:hidden;background:#122027}#wo
  .sidebar{bottom:calc(var(--mobile-dock) + 60px);height:133px;max-height:133px}.sidebar .mobile-command-tabs{height:40px;min-height:40px;padding:3px 6px}.sidebar .mobile-command-tabs button{min-height:32px;font-size:7px}.sidebar .tools{height:93px;min-height:93px;padding:5px 8px 7px}.sidebar .tool{flex-basis:94px;min-width:94px;height:81px;min-height:81px;padding:6px}.sidebar .tool-icon{width:26px;height:26px;flex-basis:26px}.sidebar .tool-icon svg{width:20px;height:20px}.sidebar .tool-title{font-size:8.5px}.sidebar .tool-price{font-size:8.5px}
  .quick-grid button{min-height:56px}.quick-utility-row button{min-height:38px}.quick-section{padding-top:7px}
 }
+
+/* Opening BUILD replaces the passive controls instead of stacking another bar
+   on top of them. This keeps attention on one deliberate RTS decision. */
+@media(max-width:900px){
+ .mobile-command-close{display:none}
+ body.mobile-tools-open #mobileDock,body.mobile-tools-open #bottomBar{opacity:0;pointer-events:none;transform:translateY(18px)}
+ body.mobile-tools-open .sidebar{z-index:24;bottom:0;height:196px;max-height:196px;border-radius:18px 18px 0 0;box-shadow:0 -15px 38px #000c}
+ body.mobile-tools-open .sidebar .mobile-command-tabs{height:48px;min-height:48px;grid-template-columns:repeat(5,minmax(0,1fr)) 34px;gap:4px;padding:6px 8px}
+ body.mobile-tools-open .sidebar .mobile-command-tabs button{min-height:36px;font-size:8px;line-height:1.1}
+ body.mobile-tools-open .sidebar .mobile-command-tabs .mobile-command-close{display:block;padding:0;border-color:#7d5557;background:#3b2b31;color:#ffd8d1;font-size:21px;line-height:1}
+ body.mobile-tools-open .sidebar .tools{height:148px;min-height:148px;padding:9px 12px 11px;gap:9px}
+ body.mobile-tools-open .sidebar .tool{flex-basis:122px;min-width:122px;height:124px;min-height:124px;padding:10px;border-radius:12px}
+ body.mobile-tools-open .sidebar .tool-icon{width:39px;height:39px;flex-basis:39px;border-radius:10px}
+ body.mobile-tools-open .sidebar .tool-icon svg{width:29px;height:29px}
+ body.mobile-tools-open .sidebar .tool-title{font-size:11px}.sidebar .tool-price{font-size:10px}
+}
+@media(max-width:390px){
+ body.mobile-tools-open .sidebar{height:186px;max-height:186px}
+ body.mobile-tools-open .sidebar .mobile-command-tabs{height:46px;min-height:46px;grid-template-columns:repeat(5,minmax(0,1fr)) 31px;padding:5px 6px}
+ body.mobile-tools-open .sidebar .mobile-command-tabs button{min-height:35px;font-size:7px}
+ body.mobile-tools-open .sidebar .tools{height:140px;min-height:140px;padding:8px 9px 9px;gap:8px}
+ body.mobile-tools-open .sidebar .tool{flex-basis:112px;min-width:112px;height:118px;min-height:118px;padding:9px}.sidebar .tool-title{font-size:10px}
+}
