@@ -145,3 +145,38 @@ main{min-width:0;position:relative;flex:1;overflow:hidden;background:#122027}#wo
  .sidebar .tools{height:96px;min-height:96px;padding:5px 9px 7px;gap:6px}.sidebar .tool{flex-basis:96px;min-width:96px;height:84px;min-height:84px;padding:6px 7px;border-radius:9px}.sidebar .tool-icon{width:27px;height:27px;flex-basis:27px;border-radius:7px}.sidebar .tool-icon svg{width:21px;height:21px}.sidebar .tool-title{font-size:9px}.sidebar .tool-price{font-size:9px}
 }
 @media(max-width:390px){.sidebar{bottom:calc(var(--mobile-dock) + 60px);height:126px;max-height:126px}.sidebar .mobile-command-tabs{height:34px;min-height:34px;padding:2px 6px}.sidebar .mobile-command-tabs button{min-height:28px;font-size:6.5px}.sidebar .tools{height:90px;min-height:90px;padding:4px 7px 5px}.sidebar .tool{flex-basis:88px;min-width:88px;height:80px;min-height:80px;padding:5px 6px}.sidebar .tool-icon{width:24px;height:24px;flex-basis:24px}.sidebar .tool-icon svg{width:19px;height:19px}.sidebar .tool-title{font-size:8px}.sidebar .tool-price{font-size:8px}}
+
+/* Mobile RTS pass: four reliable thumb actions, explicit deployment state, and
+   a short, readable command rail. Map movement is the default instead of a
+   separate mode, so the dock spends its space on decisions players make. */
+@media(max-width:900px){
+ #mobileDock{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+ #mobileDock button b{display:block;font-size:18px;line-height:1;font-weight:800}
+ #mobileDock button.deploying{background:#5b3438;border-color:#dc8a87;color:#fff1ed;box-shadow:inset 0 0 0 1px #f0b0aa44}
+ #mobileCommandHint{position:absolute;z-index:22;right:max(8px,env(safe-area-inset-right));bottom:calc(var(--mobile-dock) + 64px);left:max(8px,env(safe-area-inset-left));min-height:38px;padding:4px 5px 4px 11px;display:flex;align-items:center;gap:8px;border:1px solid #78baa5;border-radius:12px;background:#10272bed;color:#d8f8eb;box-shadow:0 7px 21px #0009;backdrop-filter:blur(10px);font:800 9px/1.15 system-ui;letter-spacing:.55px}
+ #mobileCommandHint[hidden]{display:none}
+ #mobileCommandHintText{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #mobileCommandHint button{min-width:68px;min-height:30px;padding:5px 8px;border:1px solid #da908a;border-radius:8px;background:#4b2e35;color:#ffe9e5;font:900 8px system-ui;letter-spacing:.65px}
+ .sidebar{bottom:calc(var(--mobile-dock) + 62px);height:142px;max-height:142px}
+ .sidebar .mobile-command-tabs{height:42px;min-height:42px;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px 8px}
+ .sidebar .mobile-command-tabs button{min-width:0;min-height:33px;padding:3px 2px;font-size:7.5px;line-height:1.08;letter-spacing:.2px;white-space:normal}
+ .sidebar .tools{height:100px;min-height:100px;padding:6px 10px 8px;gap:7px}
+ .sidebar .tool{flex-basis:102px;min-width:102px;height:86px;min-height:86px;padding:7px}
+ .sidebar .tool-icon{width:29px;height:29px;flex-basis:29px}
+ .sidebar .tool-icon svg{width:22px;height:22px}
+ .sidebar .tool-title{font-size:9px}.sidebar .tool-price{font-size:9px}
+ #mobileMoreSheet{max-height:calc(100dvh - 24px);padding-top:7px;overflow-y:auto;overscroll-behavior:contain}
+ .sheet-title{margin-bottom:8px}
+ .quick-section{padding:8px 0 0;border-top:1px solid #36535c}.quick-section+.quick-section{margin-top:9px}
+ .quick-section-title{margin:0 3px 6px;color:#9fc9bd;font:900 8px system-ui;letter-spacing:1.15px}
+ .quick-grid{gap:6px}.quick-grid button{min-height:60px;padding:6px 3px;gap:4px}.quick-grid button b{font-size:19px}.quick-grid button span{font-size:7.5px}
+ .quick-utility-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid #36535c}
+ .quick-utility-row button{min-height:40px;padding:4px 2px;border:1px solid #3d5b65;border-radius:9px;background:#19303a;color:#dff5ec;display:flex;align-items:center;justify-content:center;gap:4px;font:900 7px system-ui;letter-spacing:.2px}
+ .quick-utility-row button b{font-size:14px;line-height:1;color:#a9ead2}.quick-utility-row .quick-danger{border-color:#774e50}.quick-utility-row .quick-danger b{color:#f0a293}
+}
+@media(max-width:390px){
+ #mobileDock{gap:4px}#mobileDock button b{font-size:16px}#mobileDock button span{font-size:7.5px}
+ #mobileCommandHint{bottom:calc(var(--mobile-dock) + 60px);min-height:35px;font-size:8px}#mobileCommandHint button{min-width:61px;min-height:28px;font-size:7px}
+ .sidebar{bottom:calc(var(--mobile-dock) + 60px);height:133px;max-height:133px}.sidebar .mobile-command-tabs{height:40px;min-height:40px;padding:3px 6px}.sidebar .mobile-command-tabs button{min-height:32px;font-size:7px}.sidebar .tools{height:93px;min-height:93px;padding:5px 8px 7px}.sidebar .tool{flex-basis:94px;min-width:94px;height:81px;min-height:81px;padding:6px}.sidebar .tool-icon{width:26px;height:26px;flex-basis:26px}.sidebar .tool-icon svg{width:20px;height:20px}.sidebar .tool-title{font-size:8.5px}.sidebar .tool-price{font-size:8.5px}
+ .quick-grid button{min-height:56px}.quick-utility-row button{min-height:38px}.quick-section{padding-top:7px}
+}
