@@ -17,6 +17,9 @@ const defaultSettings={hordeVisible:true,invertOrbitX:true,performance:'auto'};
 let settings=(()=>{try{return{...defaultSettings,...JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}')}}catch{return{...defaultSettings}}})();
 function saveSettings(){try{localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings))}catch{}}
 function batteryMode(){return settings.performance==='battery'||(settings.performance==='auto'&&deviceProfile.constrained)}
+// Phone crowds are rendered as a single lightweight tactical overlay rather
+// than hundreds of tiny 3D models. Desktop quality rendering stays unchanged.
+function useEntityOverlay(){return deviceProfile.touch||batteryMode()}
 function performanceScale(){return settings.performance==='quality'?1:settings.performance==='battery'?.55:deviceProfile.constrained?.58:deviceProfile.touch?.78:1}
 const MAPS={
  classic:{name:'Cityfall Classic',desc:'Original expanding city and river districts.',x:BASE_X,y:BASE_Y,seed:2109,dx:222,dy:220,park:.115},
@@ -533,7 +536,7 @@ const ICONS={
  gateSupport:'<path d="M4 4h24M4 28h24"/>'};
 function iconSVG(id){return '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'+(ICONS[id]||ICONS.garrison)+'</svg>'}
 function closeDrawers(){$('sidebar').classList.remove('open');document.querySelector('.inspector').classList.remove('open');const sheet=$('mobileMoreSheet');if(sheet){sheet.classList.remove('open');sheet.setAttribute('aria-hidden','true')}for(const id of ['mobileToolsBtn','mobileIntelBtn','mobileMoreBtn'])$(id)?.classList.remove('active');$('mobileBackdrop').classList.remove('show')}
-function drawer(name){const el=name==='tools'?$('sidebar'):document.querySelector('.inspector');const already=el.classList.contains('open');closeDrawers();if(!already){el.classList.add('open');$(name==='tools'?'mobileToolsBtn':'mobileIntelBtn').classList.add('active');$('mobileBackdrop').classList.add('show')}}
+function drawer(name){const el=name==='tools'?$('sidebar'):document.querySelector('.inspector');const already=el.classList.contains('open');closeDrawers();if(!already){el.classList.add('open');$(name==='tools'?'mobileToolsBtn':'mobileIntelBtn').classList.add('active');if(name!=='tools')$('mobileBackdrop').classList.add('show')}}
 function toggleMobileQuickControls(){const sheet=$('mobileMoreSheet'),opening=!sheet.classList.contains('open');closeDrawers();if(opening){sheet.classList.add('open');$('mobileMoreBtn').classList.add('active');sheet.setAttribute('aria-hidden','false');$('mobileBackdrop').classList.add('show')}}
 function setIntelPage(page){const unit=page==='unit';$('intelSituationPane').classList.toggle('active',!unit);$('intelUnitPane').classList.toggle('active',unit);document.querySelectorAll('[data-intel-page]').forEach(button=>{const active=button.dataset.intelPage===page;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active))})}
 function openMobileUnitInspector(){if(window.innerWidth<=900&&selected){setIntelPage('unit');drawer('intel')}}
@@ -2200,6 +2203,9 @@ box(z.x+z.w*.5,z.y+z.h*.5,.25,z.w,z.h,.7,'#3b9279');
    if(Math.abs(dx*cs-dy*sn)<sx+rad&&Math.abs(dx*sn+dy*cs)<sy+rad)this.makeZoneWalls(a,z)
   }
   for(const w of walls)if(w.hp>0&&inView((w.ax+w.bx)/2,(w.ay+w.by)/2)){this.addSegment(a,w.ax,w.ay,w.bx,w.by,5,10,6,w.hp/w.maxHp<.35?'#a36d5e':'#c5b07f');box(w.ax,w.ay,7,5.5,5.5,14,'#4b5c59');box(w.bx,w.by,7,5.5,5.5,14,'#4b5c59')}
+  // On touch devices, moving residents are painted by drawEntityOverlay() as
+  // simple canvas blips. Avoid generating their multi-box 3D meshes entirely.
+  if(!useEntityOverlay()){
   const detail=cam.zoom>(deviceProfile.constrained ? .64 : .46),visualScale=deviceProfile.visualScale;
   // At neighborhood zoom draw EVERY nearby moving cohort, not every Nth
   // cohort city-wide. Reuse the existing spatial index and a bounded cell
@@ -2259,6 +2265,7 @@ box(z.x+z.w*.5,z.y+z.h*.5,.25,z.w,z.h,.7,'#3b9279');
   let visibleZombies=0;const showZombie=(z)=>{if(visibleZombies>=zombieCap||!z.alive||!inView(z.x,z.y))return;visibleZombies++;const c=z.flash>0?'#fff0c9':'#c84d54';
    box(z.x,z.y,3.7,4.3,4.3,7.3,c);if(detail)box(z.x,z.y,9.0,4.5,4.3,3.3,'#de786a')};
   visitVisibleEntities(zombieGrid,zombies,showZombie,()=>visibleZombies>=zombieCap,zombieCap);
+  }
   for(const u of defenses)if(u.hp>0&&!u.departed&&inView(u.x,u.y))this.addDefenseMeshes(a,u);
   for(const p of parachutes){const q=clamp(p.age/p.duration,0,1),height=(1-q)*(p.kind==='tank'?125:90);box(p.x,p.y,height+10,p.kind==='tank'?20:7,p.kind==='tank'?20:7,7,p.kind==='tank'?'#98a997':'#b0d5e4');box(p.x,p.y,height+28,p.kind==='tank'?31:18,p.kind==='tank'?31:18,3,'#e7e0c8')}
   for(const a2 of aircraft){const t=clamp(a2.age/a2.duration,0,1),x=a2.sx+(a2.ex-a2.sx)*t,y=a2.sy+(a2.ey-a2.sy)*t,rot=Math.atan2(a2.ey-a2.sy,a2.ex-a2.sx),h=125;
@@ -2471,11 +2478,29 @@ function drawSoftwareGroundHeat(c){
  const f=cameraFocus(),cs=Math.cos(camera3D.yaw),sn=Math.sin(camera3D.yaw),st=Math.sin(camera3D.tilt),A=cs*cam.zoom,B=sn*st*cam.zoom,C=-sn*cam.zoom,D=cs*st*cam.zoom;
  c.save();c.globalAlpha=.82;c.setTransform(dpr*A,dpr*B,dpr*C,dpr*D,dpr*(cw/2-A*f.x-C*f.y),dpr*(ch/2-B*f.x-D*f.y));c.drawImage(heatState.canvas,0,0,W,H);c.restore();
 }
+function drawEntityOverlay(){
+ if(!useEntityOverlay())return;
+ // A screen-space blip pass is deliberately capped and spatially culled. It
+ // tracks the live simulation every frame without rebuilding 3D people/zombies.
+ const focus=cameraFocus(),tilt=Math.max(.56,Math.sin(camera3D.tilt)),radius=Math.hypot(cw,ch)/(Math.max(.055,cam.zoom)*tilt)*.72+110,
+  x0=Math.max(0,Math.floor((focus.x-radius)/CELL)),x1=Math.min(GRIDCOLS-1,Math.ceil((focus.x+radius)/CELL)),y0=Math.max(0,Math.floor((focus.y-radius)/CELL)),y1=Math.min(Math.ceil(H/CELL)-1,Math.ceil((focus.y+radius)/CELL)),local=(x1-x0+1)*(y1-y0+1)<2400,
+  scale=deviceProfile.constrained ? .62 : 1;
+ const paint=(grid,items,cap,color,z,skipIncubating=false)=>{
+  let drawn=0,r=cam.zoom>.38?2.05:cam.zoom>.15?1.65:1.25;
+  const add=item=>{if(drawn>=cap||!item.alive||(skipIncubating&&item.incubate>0))return;const p=project3D(item.x,item.y,z);if(p.x<-5||p.x>cw+5||p.y<-5||p.y>ch+5)return;ctx.rect(Math.round(p.x-r),Math.round(p.y-r),Math.ceil(r*2),Math.ceil(r*2));drawn++};
+  ctx.fillStyle=color;ctx.beginPath();
+  if(local){outer:for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++){for(const item of grid.get(gx+gy*GRIDCOLS)||[])add(item);if(drawn>=cap)break outer}}
+  else{const stride=Math.max(1,Math.ceil(items.length/Math.max(1,cap*1.25)));for(let i=0;i<items.length&&drawn<cap;i+=stride)add(items[i])}
+  ctx.fill();
+ };
+ const civCap=Math.max(120,Math.round((cam.zoom<.08?240:cam.zoom<.24?410:640)*scale)),zombieCap=Math.max(150,Math.round((cam.zoom<.08?280:cam.zoom<.24?470:760)*scale));
+ ctx.save();ctx.globalAlpha=.94;paint(civGrid,people,civCap,'#d7f2e6',4);paint(zombieGrid,zombies,zombieCap,'#ef6965',5,true);ctx.restore();
+}
 function drawWorldOverlay(){
 
  if(!world3D.ready)return drawLegacyCanvas();
  world3D.render();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cw,ch);
- ctx.save();ctx.textBaseline='middle';render3DRanges();
+ ctx.save();ctx.textBaseline='middle';drawEntityOverlay();render3DRanges();
  if(isNYC()&&cam.zoom<.58){
    for(const b of NYC_BOROUGHS){if(!nycUnlocked(b.name))continue;
     const lonlat={Manhattan:[-73.966,40.782],Brooklyn:[-73.957,40.646],Queens:[-73.833,40.758],Bronx:[-73.864,40.864],'Staten Island':[-74.166,40.574]}[b.name];
@@ -2747,6 +2772,7 @@ $('centerBtn').onclick=()=>{if(outbreak)centerCamera(outbreak.x,outbreak.y);else
   cam.zoom=clamp(Math.min(fitX,fitY),NYC_MIN_ZOOM,.8);centerCamera((left+right)/2,(top+bottom)/2);notify(activeMap==='nyc'?'FULL NYC · gray boroughs unlock later':'NYC DISTRICT VIEW · pinch to zoom')};
 $('sideOverviewBtn').onclick=()=>{$('overviewBtn').click();closeDrawers()};
 $('mobileToggle').onclick=()=>drawer('tools');$('mobileToolsBtn').onclick=()=>drawer('tools');$('mobileIntelBtn').onclick=()=>{setIntelPage('situation');drawer('intel')};$('mobileMapBtn').onclick=()=>{$('overviewBtn').click();closeDrawers()};$('mobileMoreBtn').onclick=toggleMobileQuickControls;$('mobileMoreClose').onclick=closeDrawers;$('mobileSettingsBtn').onclick=()=>showSettings();$('mobileBackdrop').onclick=closeDrawers;
+ $('mobileSaveBtn').onclick=()=>$('sideSaveBtn').click();$('mobileLoadBtn').onclick=()=>$('sideLoadBtn').click();$('mobileMapsBtn').onclick=()=>$('sideMapsBtn').click();$('mobileClearBtn').onclick=()=>$('clearBtn').click();
 document.querySelectorAll('[data-command-tab]').forEach(button=>button.onclick=()=>setMobileCommandTab(button.dataset.commandTab));
 document.querySelectorAll('[data-intel-page]').forEach(button=>button.onclick=()=>setIntelPage(button.dataset.intelPage));
 setIntelPage('situation');
