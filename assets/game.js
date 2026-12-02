@@ -392,16 +392,17 @@ function sizeForStage(sc){if(isNYC()){
   VIS_XROADS=XROADS.slice();VIS_YROADS=YROADS.slice();return}
  const m=MAPS[activeMap];NAV_STEP=14;XROADS=m.x.slice();YROADS=m.y.slice();for(let i=0;i<sc.extendX;i++)XROADS.push(m.x.at(-1)+(i+1)*m.dx);for(let i=0;i<sc.extendY;i++)YROADS.push(m.y.at(-1)+(i+1)*m.dy);W=XROADS.at(-1)+77;H=YROADS.at(-1)+34;GRIDCOLS=Math.ceil(W/CELL)+4;VIS_XROADS=XROADS.slice();VIS_YROADS=YROADS.slice();const last=scenarios.at(-1);for(let i=sc.extendX;i<last.extendX;i++)VIS_XROADS.push(m.x.at(-1)+(i+1)*m.dx);for(let i=sc.extendY;i<last.extendY;i++)VIS_YROADS.push(m.y.at(-1)+(i+1)*m.dy);VIS_W=VIS_XROADS.at(-1)+77;VIS_H=VIS_YROADS.at(-1)+34}
 const tools=[
- {id:'garrison',name:'Garrison',key:'1',price:215,desc:'Barracks · recruits mobile soldiers over time',range:0,damage:0,rate:0,color:'#89daca',health:175,live:true},
+ {id:'garrison',name:'Building garrison',key:'1',price:215,desc:'Convert a building into a recruiting post',range:0,damage:0,rate:0,color:'#89daca',health:175,live:true},
  {id:'sniper',name:'Lookout',key:'2',price:125,desc:'Directional long-range watcher · drag to aim',range:690,damage:4.8,rate:1.3,arc:.72,color:'#8ebce8',health:70,live:true},
- {id:'turret',name:'Auto-turret',key:'3',price:168,desc:'Mount on rooftops or street level',range:192,damage:1.25,rate:.11,color:'#d9c78c',health:100},
- {id:'mortar',name:'Mortar station',key:'4',price:225,desc:'Coordinated heavy barrage · ~55s reload',range:540,damage:10,rate:55,color:'#c8a2dd',health:85},
+ {id:'turret',name:'Rooftop turret',key:'3',price:168,desc:'Convert a building roof into auto-defense',range:192,damage:1.25,rate:.11,color:'#d9c78c',health:100},
+ {id:'mortar',name:'Mortar station',key:'4',price:225,desc:'Coordinated heavy barrage · 30s reload',range:540,damage:10,rate:30,color:'#c8a2dd',health:85},
  {id:'zone',name:'Safe zone',key:'5',price:85,desc:'Affordable · snaps to adjacent shelter corners',color:'#7cddc3'},
  {id:'beacon',name:'Evacuation beacon',key:'6',price:65,desc:'Budget evacuation guidance · 420m range',range:420,color:'#7de6e2',health:95},
+ {id:'supply',name:'Ammo cache',key:'L',price:150,desc:'Safe-zone stockpile · restores local defenses',range:0,color:'#8ac7aa',health:115},
  {id:'wall',name:'Barricade',key:'7',price:38,desc:'Independent sections · pay by length',color:'#d3b67a'},
  {id:'gate',name:'Shelter gate',key:'8',price:110,desc:'180 people/s · stronger reinforced HP',color:'#b5efcb'},
  {id:'helicopter',name:'Patrol helicopter',key:'0',price:580,desc:'Light airborne horde patrol',range:215,damage:1.05,rate:.42,color:'#b5d9dc',health:180,live:true},
- {id:'tank',name:'Tank',key:'9',price:950,cooldown:16,desc:'Permanent armor · airdropped during outbreak',range:250,damage:7,rate:.9,color:'#c1be87',health:450,live:true},
+ {id:'tank',name:'Tank',key:'9',price:950,cooldown:16,desc:'Machine gun + explosive shell every 30s',range:250,damage:1.15,rate:.18,color:'#c1be87',health:450,live:true},
  {id:'battleship',name:'Battleship',key:'b',price:6800,desc:'Coordinated naval artillery · ~60s reload · water only',range:4400,damage:28,rate:60,color:'#a5c4d6',health:650},
  {id:'machinegun',name:'Machine-gun nest',key:'m',price:325,desc:'Fast directional fire · wider cone · drag to aim',range:175,damage:.82,rate:.052,arc:.68,color:'#e1b66f',health:115,live:true},
  {id:'minefield',name:'Mine field',key:'n',price:155,desc:'Hidden area denial · blast and rearm',range:66,damage:18,rate:11,color:'#d88b72',health:60}];
@@ -414,7 +415,7 @@ const supports=[
 const unitSpec=id=>tools.find(a=>a.id===id)||supports.find(a=>a.id===id);
 // Only buildings, permanent vehicles and defensive stations carry between stages.
 // Ground responders and parachute infantry leave after the current stage.
-const PERSISTENT_DEFENSES=new Set(['garrison','sniper','turret','mortar','beacon','helicopter','tank','battleship','machinegun','minefield']);
+const PERSISTENT_DEFENSES=new Set(['garrison','sniper','turret','mortar','beacon','supply','helicopter','tank','battleship','machinegun','minefield']);
 const isRoundOnlyUnit=id=>id==='infantry'||id==='attackheli';
 const defenseCanBuild=id=>phase==='planning'||['garrison','sniper','helicopter','tank'].includes(id);
 const scenarios=[
@@ -509,6 +510,68 @@ const garrisonInterval=u=>Math.max(5,13.5-2*(Math.max(1,u.level||1)-1));
 const gateUpgradeCost=g=>Math.ceil((95+65*Math.pow(g.level||1,1.4))/5)*5;
 const gateFlowRate=g=>Math.round(GATE_FLOW_RATE*Math.pow(1.72,Math.max(0,(g.level||1)-1)));
 const gateFlowBurst=g=>Math.round(GATE_FLOW_BURST*Math.pow(1.42,Math.max(0,(g.level||1)-1)));
+// Building roles deliberately remain distinct from the generic rooftop props:
+// a player turns one intact building into either a garrison or a turret, not a
+// stack of unrelated units on one roof.
+const ROOF_CONVERSION_TYPES=new Set(['garrison','turret']);
+const TANK_SHELL_RELOAD=30,MORTAR_RELOAD=30,BATTLESHIP_RELOAD=60;
+// Ammunition is intentionally lightweight: one record per fighting unit and
+// one stockpile per shelter, never one record per civilian or projectile.
+const AMMO_PROFILES=Object.freeze({
+ sniper:{mag:30,field:80,safeRate:2.4,fieldRate:.28,use:1},
+ turret:{mag:180,field:360,safeRate:17,fieldRate:.26,use:1},
+ mortar:{mag:6,field:12,safeRate:.52,fieldRate:.035,use:1},
+ machinegun:{mag:220,field:420,safeRate:24,fieldRate:.32,use:1},
+ tank:{mag:56,field:96,safeRate:5.2,fieldRate:.12,use:1,shellUse:7},
+ helicopter:{mag:170,field:310,safeRate:14,fieldRate:.18,use:1},
+ attackheli:{mag:140,field:250,safeRate:12,fieldRate:.15,use:1},
+ infantry:{mag:44,field:92,safeRate:6,fieldRate:.22,use:1},
+ battleship:{mag:14,field:28,safeRate:.28,fieldRate:.012,use:1}
+});
+const ammoProfile=u=>AMMO_PROFILES[typeof u==='string'?u:u?.type]||null;
+const ammoCapacity=u=>{const p=ammoProfile(u);return p?Math.max(1,Math.round(p.mag*(1+.08*Math.max(0,(u.level||1)-1)))):0};
+const fieldAmmoCapacity=u=>{const p=ammoProfile(u);return p?Math.max(0,Math.round(p.field*(1+.06*Math.max(0,(u.level||1)-1)))):0};
+const supplyCacheCount=z=>defenses.reduce((count,u)=>count+(u.type==='supply'&&u.hp>0&&insideSafe(u.x,u.y)===z?1:0),0);
+const zoneAmmoCapacity=(z,caches=supplyCacheCount(z))=>Math.max(240,260+Math.min(34,z.structures||0)*42+caches*800);
+const zoneAmmoRegen=(z,caches=supplyCacheCount(z))=>.35+caches*7.5;
+function initializeZoneAmmo(z,caches=supplyCacheCount(z)){
+ const max=zoneAmmoCapacity(z,caches);z.ammoMax=max;
+ z.ammo=Number.isFinite(z.ammo)?clamp(z.ammo,0,max):max;
+ return z;
+}
+function initializeUnitAmmo(u){
+ const p=ammoProfile(u);if(!p)return null;
+ const max=ammoCapacity(u),fieldMax=fieldAmmoCapacity(u);u.ammoMax=max;u.fieldAmmoMax=fieldMax;
+ u.ammo=Number.isFinite(u.ammo)?clamp(u.ammo,0,max):max;
+ u.fieldAmmo=Number.isFinite(u.fieldAmmo)?clamp(u.fieldAmmo,0,fieldMax):fieldMax;
+ return p;
+}
+function consumeUnitAmmo(u,amount=null){
+ const p=initializeUnitAmmo(u);if(!p)return true;const use=amount??p.use??1;
+ if(u.ammo+.001<use){u.ammoEmpty=true;return false}
+ u.ammo=Math.max(0,u.ammo-use);u.ammoEmpty=u.ammo<use;return true;
+}
+function updateAmmoLogistics(dt){
+ const cacheCounts=new Map();
+ for(const u of defenses)if(u.type==='supply'&&u.hp>0){const z=insideSafe(u.x,u.y);u.supplyZoneId=z?.id||null;if(z)cacheCounts.set(z.id,(cacheCounts.get(z.id)||0)+1)}
+ for(const z of zones){if(z.hp<=0)continue;const caches=cacheCounts.get(z.id)||0,max=zoneAmmoCapacity(z,caches);z.ammoMax=max;z.ammo=Number.isFinite(z.ammo)?Math.min(max,z.ammo):max;z.ammo=Math.min(max,z.ammo+zoneAmmoRegen(z,caches)*dt)}
+ for(const u of defenses){if(u.hp<=0||u.departed)continue;const p=initializeUnitAmmo(u);if(!p)continue;
+  const zone=insideSafe(u.x,u.y),need=Math.max(0,u.ammoMax-u.ammo);
+  u.supplyZoneId=zone?.id||null;
+  if(need<=.001){u.ammoState=zone?'shelter':'field';continue}
+  if(zone&&zone.ammo>0){const transfer=Math.min(need,zone.ammo,p.safeRate*dt);u.ammo+=transfer;zone.ammo-=transfer;u.ammoState='shelter'}
+  else if(u.fieldAmmo>0){const transfer=Math.min(need,u.fieldAmmo,p.fieldRate*dt);u.ammo+=transfer;u.fieldAmmo-=transfer;u.ammoState='field'}
+  else u.ammoState='empty';
+  u.ammoEmpty=u.ammo<(p.use??1);
+ }
+}
+function rooftopRangeMultiplier(u){
+ if(!u?.roofHeight)return 1;
+ // A tall roof improves the *game's* sight line, with a firm cap so authored
+ // skyscrapers remain useful without turning any defense into a map-wide unit.
+ return 1+clamp((u.roofHeight-18)/900,0,.36);
+}
+const effectiveUnitRange=u=>(u?.range||0)*(1+.13*Math.max(0,(u?.level||1)-1))*rooftopRangeMultiplier(u);
 
 let wallGrid=new Map(),wallGridDirty=true;
 function buildingCoreHeight(b){return 14+b.height*13+b.shade*.7}
@@ -537,6 +600,7 @@ const ICONS={
  minefield:'<circle cx="16" cy="16" r="9"/><path d="M16 3v5M16 24v5M3 16h5M24 16h5M9 9l3 3M20 20l3 3M23 9l-3 3M12 20l-3 3"/>',
  zone:'<path d="M5 13L16 5l11 8v15H5zM11 13h10v15H11zM16 10v8M12 14h8"/>',
  beacon:'<path d="M16 6v21M10 27h12M12 13h8M7 10Q16 1 25 10M4 7Q16-5 28 7"/>',
+ supply:'<rect x="5" y="9" width="22" height="18" rx="2"/><path d="M5 15h22M12 9v18M19 9v18M8 6h16M9 20h5M18 20h5"/>',
  wall:'<rect x="3" y="13" width="26" height="14" rx="2"/><path d="M3 20h26M11 13v7M20 20v7M5 9h22"/>',
  gate:'<path d="M4 3v26M28 3v26M4 5h24M4 27h24M9 8v16M23 8v16M9 16h14"/>',
  infantry:'<circle cx="16" cy="7" r="5"/><path d="M9 17l5-5h4l5 5-2 8h-4l-1-8-2 8h-4zM12 25l-2 5M20 25l2 5M7 16l-3 6M25 16l3 6"/>',
@@ -1096,7 +1160,7 @@ function civilian(x,y,weight=1){return{id:unitId++,weight,x,y,vx:0,vy:0,alive:tr
 function infected(x,y){return{id:enemyId++,x,y,hp:1,maxHp:1,alive:true,route:[],routeAt:0,reroute:0,target:null,speed:rnd(48,60),siegeStrength:1,flash:0,roam:rnd(0,TAU),attacking:0,incubate:0,vx:0,vy:0,flow:rnd(0,TAU)}}
 
 const SAVE_KEY='cityfall_campaign_flow_v1';
-function snapshot(){return{version:4,mapId:activeMap,mapVersion:activeMap==='nyc'?6:activeMap==='nyc_megascale'?4:activeMap==='nyc_expanded'?3:activeMap==='nyc_standard'?2:1,level:scenarioIndex,budget,campaignThreat:{...campaignThreat},defenses:defenses.filter(u=>!u.temporary&&!u.recruited&&u.hp>0&&PERSISTENT_DEFENSES.has(u.type)).map(u=>({type:u.type,x:u.x,y:u.y,level:u.level,hp:u.hp,maxHp:u.maxHp,range:u.range,damage:u.damage,rate:u.rate,price:u.price,kills:u.kills,shots:u.shots,rotation:u.rotation,roofKey:u.roofKey||null,recruitedTotal:u.recruitedTotal||0})),zones:zones.map(z=>({x:z.x,y:z.y,w:z.w,h:z.h,verts:z.verts?z.verts.map(p=>({...p})):undefined,structures:z.structures||0,hp:z.hp,maxHp:z.maxHp,price:z.price})),gates:gates.map(g=>({zoneIndex:zones.findIndex(z=>z.id===g.zoneId),side:g.side,x:g.x,y:g.y,nx:g.nx,ny:g.ny,angle:g.angle,edgeIndex:g.edgeIndex,level:g.level||1,hp:g.hp,maxHp:g.maxHp,price:g.price})),walls:walls.map(w=>({ax:w.ax,ay:w.ay,bx:w.bx,by:w.by,hp:w.hp,maxHp:w.maxHp,price:w.price,group:w.group,section:w.section,sectionCount:w.sectionCount})),bridgeState:bridges.map(b=>({id:b.id,hp:b.hp})),collapsedBuildings:buildings.filter(b=>b.collapsed).map(b=>b.key)}}
+function snapshot(){return{version:5,mapId:activeMap,mapVersion:activeMap==='nyc'?6:activeMap==='nyc_megascale'?4:activeMap==='nyc_expanded'?3:activeMap==='nyc_standard'?2:1,level:scenarioIndex,budget,campaignThreat:{...campaignThreat},defenses:defenses.filter(u=>!u.temporary&&!u.recruited&&u.hp>0&&PERSISTENT_DEFENSES.has(u.type)).map(u=>({type:u.type,x:u.x,y:u.y,level:u.level,hp:u.hp,maxHp:u.maxHp,range:u.range,damage:u.damage,rate:u.rate,price:u.price,kills:u.kills,shots:u.shots,rotation:u.rotation,roofKey:u.roofKey||null,recruitedTotal:u.recruitedTotal||0,ammo:u.ammo,ammoMax:u.ammoMax,fieldAmmo:u.fieldAmmo,fieldAmmoMax:u.fieldAmmoMax,shellReload:u.shellReload})),zones:zones.map(z=>({x:z.x,y:z.y,w:z.w,h:z.h,verts:z.verts?z.verts.map(p=>({...p})):undefined,structures:z.structures||0,hp:z.hp,maxHp:z.maxHp,price:z.price,ammo:z.ammo,ammoMax:z.ammoMax})),gates:gates.map(g=>({zoneIndex:zones.findIndex(z=>z.id===g.zoneId),side:g.side,x:g.x,y:g.y,nx:g.nx,ny:g.ny,angle:g.angle,edgeIndex:g.edgeIndex,level:g.level||1,hp:g.hp,maxHp:g.maxHp,price:g.price})),walls:walls.map(w=>({ax:w.ax,ay:w.ay,bx:w.bx,by:w.by,hp:w.hp,maxHp:w.maxHp,price:w.price,group:w.group,section:w.section,sectionCount:w.sectionCount})),bridgeState:bridges.map(b=>({id:b.id,hp:b.hp})),collapsedBuildings:buildings.filter(b=>b.collapsed).map(b=>b.key)}}
 function readSave(){try{let o=JSON.parse(localStorage.getItem(SAVE_KEY)||localStorage.getItem('cityfall_campaign_v4')||localStorage.getItem('cityfall_campaign_v3'));return o&&Number.isInteger(o.level)&&o.level>=0&&o.level<(o.mapId==='nyc'?20:scenarios.length)&&Array.isArray(o.defenses)&&Array.isArray(o.zones)&&Array.isArray(o.walls)?o:null}catch{return null}}
 function readEndlessCheckpoint(){try{const d=JSON.parse(localStorage.getItem(ENDLESS_SAVE_KEY)||'null');return d&&d.version===1&&d.layout&&d.layout.level===(d.layout.mapId==='nyc'?(d.layout.mapVersion===5?5:19):scenarios.length-1)&&Array.isArray(d.people)&&Number.isFinite(d.endlessWave)?d:null}catch{return null}}
 function clearEndlessCheckpoint(){try{localStorage.removeItem(ENDLESS_SAVE_KEY)}catch{}}
@@ -1110,17 +1174,17 @@ function restoreDeployments(data,repair=false){if(!data)return;
  const collapsed=new Set(data.collapsedBuildings||[]);for(const b of buildings)if(collapsed.has(b.key))b.collapsed=true;
  rebuildBuildingGrid();
  for(const d of data.defenses||[]){const t=unitSpec(d.type);if(!t||!PERSISTENT_DEFENSES.has(d.type)||!Number.isFinite(d.x)||!Number.isFinite(d.y)||!t.health)continue;let roof=d.roofKey?buildings.find(b=>b.key===d.roofKey):null;
- if(!roof&&['garrison','sniper','turret','mortar','beacon'].includes(d.type))roof=roofBuildingAt(d.x,d.y);
- if(roof?.collapsed)continue;
- defenses.push({id:unitId++,type:d.type,x:d.x,y:d.y,roofKey:roof?.key||null,roofHeight:roof?buildingHeight(roof)+2.5:0,level:clamp(d.level||1,1,4),kills:repair?0:(d.kills||0),shots:repair?0:(d.shots||0),rotation:d.rotation||0,cooldown:rnd(.1,.6),hp:repair?(d.maxHp||t.health):(d.hp??t.health),maxHp:d.maxHp||t.health,range:d.type==='garrison'?0:(d.type==='beacon'?Math.max(Number(d.range)||0,t.range):(d.range??t.range)),damage:d.type==='garrison'?0:(d.damage??t.damage),rate:d.type==='garrison'?0:(d.rate??t.rate),price:d.price??t.price,alive:true,flash:0,route:[],routeAt:0,reroute:0,recruitClock:2.5+rnd(0,3),recruitedTotal:d.recruitedTotal||0,fromDrop:false})}
- for(const z of data.zones||[]){if(!Number.isFinite(z.x)||!Number.isFinite(z.w))continue;zones.push({id:unitId++,type:'zone',x:z.x,y:z.y,w:z.w,h:z.h,verts:Array.isArray(z.verts)?z.verts.map(p=>({...p})):undefined,structures:Number.isFinite(z.structures)?z.structures:0,hp:repair?(z.maxHp||1250):(z.hp??1250),maxHp:z.maxHp||1250,price:z.price||100,saved:0})}
+ if(!roof&&['garrison','sniper','turret','mortar','beacon','machinegun'].includes(d.type))roof=roofBuildingAt(d.x,d.y);
+ if(roof?.collapsed||ROOF_CONVERSION_TYPES.has(d.type)&&!roof||roof&&ROOF_CONVERSION_TYPES.has(d.type)&&defenses.some(u=>u.roofKey===roof.key&&ROOF_CONVERSION_TYPES.has(u.type)))continue;
+ const restored={id:unitId++,type:d.type,x:d.x,y:d.y,roofKey:roof?.key||null,roofHeight:roof?buildingHeight(roof)+2.5:0,structureName:roof?.name||null,level:clamp(d.level||1,1,4),kills:repair?0:(d.kills||0),shots:repair?0:(d.shots||0),rotation:d.rotation||0,cooldown:rnd(.1,.6),shellReload:Number.isFinite(d.shellReload)?Math.max(0,d.shellReload):(d.type==='tank'?TANK_SHELL_RELOAD*.72:0),hp:repair?(d.maxHp||t.health):(d.hp??t.health),maxHp:d.maxHp||t.health,range:d.type==='garrison'?0:(d.type==='beacon'?Math.max(Number(d.range)||0,t.range):(d.range??t.range)),damage:d.type==='garrison'?0:(d.damage??t.damage),rate:d.type==='garrison'?0:(d.rate??t.rate),price:d.price??t.price,alive:true,flash:0,route:[],routeAt:0,reroute:0,recruitClock:2.5+rnd(0,3),recruitedTotal:d.recruitedTotal||0,fromDrop:false,ammo:d.ammo,ammoMax:d.ammoMax,fieldAmmo:d.fieldAmmo,fieldAmmoMax:d.fieldAmmoMax};initializeUnitAmmo(restored);defenses.push(restored)}
+ for(const z of data.zones||[]){if(!Number.isFinite(z.x)||!Number.isFinite(z.w))continue;zones.push({id:unitId++,type:'zone',x:z.x,y:z.y,w:z.w,h:z.h,verts:Array.isArray(z.verts)?z.verts.map(p=>({...p})):undefined,structures:Number.isFinite(z.structures)?z.structures:0,hp:repair?(z.maxHp||1250):(z.hp??1250),maxHp:z.maxHp||1250,price:z.price||100,saved:0,ammo:z.ammo,ammoMax:z.ammoMax})}
  for(const d of data.gates||[]){let z=zones[d.zoneIndex];if(!z||!Number.isFinite(d.x))continue;gates.push({id:unitId++,type:'gate',zoneId:z.id,side:d.side,x:d.x,y:d.y,nx:d.nx,ny:d.ny,angle:d.angle,edgeIndex:d.edgeIndex,w:36,level:clamp(d.level||1,1,5),hp:repair?(d.maxHp||265):(d.hp??265),maxHp:d.maxHp||265,price:d.price??110,pressure:0,flowTokens:GATE_FLOW_BURST,entered:0,waiting:0})}
  // Save migration for earlier campaigns: fit a starter entrance so legacy shelters work.
  if(!Array.isArray(data.gates))for(const z of zones)addGate(z.x+z.w/2,z.y,true,z);
  for(const w of data.walls||[]){if(!Number.isFinite(w.ax)||!Number.isFinite(w.bx))continue;
  if(w.section&&Math.hypot(w.bx-w.ax,w.by-w.ay)<=WALL_SECTION_MAX+1)walls.push({id:unitId++,type:'wall',ax:w.ax,ay:w.ay,bx:w.bx,by:w.by,group:w.group||'legacy-section',section:w.section,sectionCount:w.sectionCount||1,hp:repair?(w.maxHp||192):(w.hp??192),maxHp:w.maxHp||192,price:w.price||38});
  else walls.push(...makeWallSections(w,repair));}
- for(const z of zones)z.structures=zoneStructureInfo(zoneVertices(z)).count;
+ for(const z of zones){z.structures=zoneStructureInfo(zoneVertices(z)).count;initializeZoneAmmo(z)}
  wallGridDirty=true;rebuildWallGrid();beaconGridDirty=true;
  if(collapsed.size){world3D.needsBuild=true;for(const b of buildings)if(b.collapsed&&staticMap){const c=staticMap.getContext('2d');c.save();c.scale(staticMap.width/W,staticMap.height/H);c.fillStyle='#676b685e';c.fillRect(b.x,b.y,b.w,b.h);c.restore()}}
  // A new level rebuilds every bridge at full integrity; only same-level resume
@@ -1182,18 +1246,21 @@ async function reset(scenario=scenarioIndex,opts={}){if(loadingBusy)return;loadi
  else centerCamera(scenarioIndex===0?W/2:Math.min(W-500,MAPS[activeMap].x.at(-1)+420+(scenarioIndex-1)*255),H*.55);$('cityName').textContent=isNYC()?'NEW YORK CITY / '+(activeMap==='nyc'?scenarioAt().name:scenarioIndex>=5?'ALL FIVE BOROUGHS':NYC_UNLOCK[Math.min(scenarioIndex,4)].toUpperCase()):activeMap==='classic'?sc.name:MAPS[activeMap].name.toUpperCase()+' / DISTRICT '+(scenarioIndex+1);$('overviewBtn').style.display='';$('sideOverviewBtn').style.display='';$('levelChip').textContent='STAGE '+(scenarioIndex+1)+' / '+campaignStages();$('phaseLabel').textContent='PLANNING PHASE — ORIGIN UNKNOWN';$('phaseDot').style.background='#e6b576';$('phaseDot').style.boxShadow='0 0 8px #e6b57655';$('startBtn').style.display='';$('pauseBtn').style.display='none';$('mapTip').innerHTML=isNYC()?'NYC · COMPLETE CITY · HARLEM & EAST RIVERS · GRAY LOCKED BOROUGHS · '+(activeMap==='nyc'?scenarioAt().name+' ACTIVE':scenarioIndex>=5?'ALL BOROUGHS OPEN':NYC_UNLOCK[Math.min(scenarioIndex,4)].toUpperCase()+' unlocked')+'. <b>Later surges enter through valid district and shoreline routes.</b> Build shelters and roadside gates.':'FULL MAP VISIBLE · gray districts unlock in later stages. <b>Later surges enter through mapped city boundaries.</b> Build shelters inside the active district.';$('mapTip').classList.remove('warn');$('sitrep').textContent='First infection origin unknown. Mapping valid city entry routes.';feed=[];log('Dispatch online. Origin UNKNOWN. City entry routes mapped.');log('Prepare defenses for a surprise outbreak.');buildToolUi();renderUI(true);updateButtons();closeDrawers();if(!opts.skipSave||opts.mapId||opts.load||opts.carry)$('introOverlay').classList.add('hidden');$('modalOverlay').classList.add('hidden');campaignCheckpoint=snapshot();if(!opts.skipSave)saveCampaign();loadingDisplay('Preparing 3D scene…',.93);await nextLoadFrame();if(world3D.ready&&world3D.needsBuild)await world3D.rebuildAsync(n=>loadingDisplay('Preparing 3D city geometry…',.90+.095*(1-Math.exp(-n/45))));loadingDisplay('City ready',1);
  }catch(err){console.error('City loading failed',err);loadingDisplay('Load failed: '+err.message,1);notify('Map loading failed: '+err.message,true)}finally{loadingBusy=false;$('stageLoading').classList.add('hidden')}}
 const MOBILE_COMMAND_LABELS={safe:'SAFE ZONES',defense:'DEFENSES',offense:'OFFENSES',vehicles:'VEHICLES',emergency:'EMERGENCY RESPONSE'};
-const mobileCommandCategory=id=>({zone:'safe',gate:'safe',wall:'safe',beacon:'safe',garrison:'defense',minefield:'defense',sniper:'offense',turret:'offense',mortar:'offense',machinegun:'offense',helicopter:'vehicles',tank:'vehicles',battleship:'vehicles',infantry:'emergency',airstrike:'emergency',strafe:'emergency',paratroopers:'emergency',attackheli:'emergency'}[id]||'defense');
+const mobileCommandCategory=id=>({zone:'safe',gate:'safe',wall:'safe',beacon:'safe',supply:'safe',garrison:'defense',minefield:'defense',sniper:'offense',turret:'offense',mortar:'offense',machinegun:'offense',helicopter:'vehicles',tank:'vehicles',battleship:'vehicles',infantry:'emergency',airstrike:'emergency',strafe:'emergency',paratroopers:'emergency',attackheli:'emergency'}[id]||'defense');
 let mobileCommandTab='safe';
 function setMobileCommandTab(tab){if(!MOBILE_COMMAND_LABELS[tab])return;mobileCommandTab=tab;$('sidebar').dataset.mobileTab=tab;$('mobileCommandCaption').textContent=MOBILE_COMMAND_LABELS[tab];document.querySelectorAll('[data-command-tab]').forEach(button=>{const active=button.dataset.commandTab===tab;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active))});document.querySelectorAll('[data-tool]').forEach(button=>button.classList.toggle('mobile-command-hidden',button.dataset.commandCategory!==tab))}
-function mobileToolHint(id){const t=unitSpec(id),name=(t?.name||id).toUpperCase();if(id==='zone')return name+' READY · TAP MAP CORNERS';if(id==='wall'||id==='strafe')return name+' READY · DRAG ON MAP';if(id==='gate')return name+' READY · TAP A SAFE-ZONE EDGE';return name+' READY · TAP MAP TO DEPLOY'}
+const loadoutIds=()=>phase==='planning'?['zone','gate','garrison','turret','supply']:phase==='live'||phase==='paused'?['garrison','tank','helicopter','infantry','airstrike']:['zone','gate','garrison','turret','supply'];
+function updateLoadoutUi(){const root=$('loadoutStrip');if(!root)return;const ids=loadoutIds(),key=ids.join(',');if(root.dataset.ids!==key){root.dataset.ids=key;root.innerHTML=ids.map(id=>{const t=unitSpec(id);return '<button class="loadout-card" data-loadout="'+id+'" title="'+t.name+'"><span class="loadout-icon">'+iconSVG(id)+'</span><span class="loadout-name">'+t.name+'</span><span class="loadout-price">$'+fmt(t.price)+'</span></button>'}).join('');for(const button of root.querySelectorAll('[data-loadout]'))button.addEventListener('click',()=>{effectSound('ui');chooseTool(button.dataset.loadout)})}
+ for(const button of root.querySelectorAll('[data-loadout]')){const t=unitSpec(button.dataset.loadout),cooldown=Math.max(0,(spawnCooldowns[t.id]||0)-time),restricted=tools.includes(t)&&!defenseCanBuild(t.id),respondOnly=supports.includes(t)&&phase!=='live',blocked=budget<t.price||cooldown>0||restricted||respondOnly;button.classList.toggle('selected',toolId===t.id);button.classList.toggle('no-money',blocked);button.disabled=cooldown>0||restricted||respondOnly;const price=button.querySelector('.loadout-price');price.textContent=restricted?'LOCKED':respondOnly?'LIVE':cooldown>0?Math.ceil(cooldown)+'s':'$'+fmt(t.price)}}
+function mobileToolHint(id){const t=unitSpec(id),name=(t?.name||id).toUpperCase();if(id==='zone')return name+' READY · TAP MAP CORNERS';if(id==='wall'||id==='strafe')return name+' READY · DRAG ON MAP';if(id==='gate')return name+' READY · TAP A SAFE-ZONE EDGE';if(id==='supply')return name+' READY · TAP INSIDE A SAFE ZONE';if(ROOF_CONVERSION_TYPES.has(id))return name+' READY · TAP AN INTACT BUILDING';return name+' READY · TAP MAP TO DEPLOY'}
 function syncMobileCommandState(){const build=$('mobileToolsBtn'),label=$('mobileToolsLabel'),icon=$('mobileToolsIcon'),hint=$('mobileCommandHint'),hintText=$('mobileCommandHintText');if(!build||!label||!icon||!hint||!hintText)return;const active=!!toolId||!!mobileOrbitMode;build.classList.toggle('deploying',active);build.classList.toggle('active',active);if(active){label.textContent='CANCEL';icon.textContent='×';build.setAttribute('aria-label','Cancel the current map command');hint.hidden=false;hintText.textContent=mobileOrbitMode?'ORBIT MODE · DRAG TO ROTATE & TILT':mobileToolHint(toolId)}else{label.textContent='BUILD';icon.textContent='▦';build.setAttribute('aria-label','Open build tools');hint.hidden=true;hintText.textContent=''}}
 function cancelMobileCommand(showNotice=true){const hadCommand=!!toolId||!!mobileOrbitMode;mobileOrbitMode=false;const orbit=$('mobileOrbitBtn');orbit.classList.remove('orbit-active');orbit.querySelector('span').textContent='ORBIT';orbit.setAttribute('aria-pressed','false');toolId=null;selected=null;drag=null;pendingZone=[];updatePolyControls();updateToolUi();closeDrawers();syncMobileCommandState();renderUI(true);if(showNotice&&hadCommand)notify('Map controls restored. Drag to pan; pinch to zoom.')}
-function buildToolUi(){const entry=t=>'<button class="tool" data-tool="'+t.id+'" data-command-category="'+mobileCommandCategory(t.id)+'" title="'+t.name+' ['+t.key+']"><span class="tool-icon">'+iconSVG(t.id)+'</span><span class="tool-text"><span class="tool-title">'+t.name+'</span><br><span class="tool-description">'+t.desc+'</span></span><span class="tool-price">$'+fmt(t.price)+'</span><span class="shortcut">'+t.key+'</span></button>';$('toolList').innerHTML=tools.map(entry).join('');$('supportList').innerHTML=supports.map(entry).join('');for(const b of document.querySelectorAll('[data-tool]'))b.addEventListener('click',()=>{effectSound('ui');chooseTool(b.dataset.tool)});setMobileCommandTab(mobileCommandTab)}
-function updateToolUi(){for(const b of document.querySelectorAll('[data-tool]')){const t=unitSpec(b.dataset.tool),cooldown=Math.max(0,(spawnCooldowns[t.id]||0)-time),restricted=tools.includes(t)&&!defenseCanBuild(t.id),respondOnly=supports.includes(t)&&phase!=='live';b.classList.toggle('selected',toolId===t.id);b.classList.toggle('no-money',budget<t.price||cooldown>0||restricted||respondOnly);b.disabled=cooldown>0||restricted||respondOnly;b.querySelector('.tool-price').textContent=restricted?'LOCKED':respondOnly?'LIVE ONLY':cooldown>0?Math.ceil(cooldown)+'s':'$'+fmt(t.price)}}
+function buildToolUi(){const entry=t=>'<button class="tool" data-tool="'+t.id+'" data-command-category="'+mobileCommandCategory(t.id)+'" title="'+t.name+' ['+t.key+']"><span class="tool-icon">'+iconSVG(t.id)+'</span><span class="tool-text"><span class="tool-title">'+t.name+'</span><br><span class="tool-description">'+t.desc+'</span></span><span class="tool-price">$'+fmt(t.price)+'</span><span class="shortcut">'+t.key+'</span></button>';$('toolList').innerHTML=tools.map(entry).join('');$('supportList').innerHTML=supports.map(entry).join('');for(const b of document.querySelectorAll('[data-tool]'))b.addEventListener('click',()=>{effectSound('ui');chooseTool(b.dataset.tool)});setMobileCommandTab(mobileCommandTab);updateLoadoutUi()}
+function updateToolUi(){for(const b of document.querySelectorAll('[data-tool]')){const t=unitSpec(b.dataset.tool),cooldown=Math.max(0,(spawnCooldowns[t.id]||0)-time),restricted=tools.includes(t)&&!defenseCanBuild(t.id),respondOnly=supports.includes(t)&&phase!=='live';b.classList.toggle('selected',toolId===t.id);b.classList.toggle('no-money',budget<t.price||cooldown>0||restricted||respondOnly);b.disabled=cooldown>0||restricted||respondOnly;b.querySelector('.tool-price').textContent=restricted?'LOCKED':respondOnly?'LIVE ONLY':cooldown>0?Math.ceil(cooldown)+'s':'$'+fmt(t.price)}updateLoadoutUi()}
 function chooseTool(id){if(phase==='won'||phase==='lost')return;const t=unitSpec(id);if(!t||tools.includes(t)&&!defenseCanBuild(id)||supports.includes(t)&&phase!=='live'){notify('This deployment is unavailable during the current phase.',true);return}
  if(mobileOrbitMode)setMobileOrbitMode(false);
  toolId=toolId===id?null:id;pendingZone=[];updatePolyControls();selected=null;uiInspectedId=-1;updateToolUi();syncMobileCommandState();
- if(toolId){$('mapTip').innerHTML=id==='zone'?'Tap to add shelter <b>vertices</b>. Tap the first corner again or choose FINISH. Corners snap to adjacent shelters. Gates attach to any road-facing edge.':id==='wall'?'Drag an <b>unlimited-length barricade</b>. Cost scales with its length.':id==='gate'?'Tap a safe-zone wall <b>adjacent to a road</b> to add a gate. Select it later to reinforce its HP.':id==='strafe'?'Drag to aim a <b>line airstrike</b> (up to 1,100 map units).':supports.includes(t)?'Tap a location to request <b>'+t.name+'</b>. Arrival takes time.':'Tap to deploy <b>'+t.name+'</b>. Garrisons recruit mobile soldiers after the outbreak; other units engage infected.';if(window.innerWidth<=900)closeDrawers()}
+ if(toolId){$('mapTip').innerHTML=id==='zone'?'Tap to add shelter <b>vertices</b>. Tap the first corner again or choose FINISH. Corners snap to adjacent shelters. Gates attach to any road-facing edge.':id==='wall'?'Drag an <b>unlimited-length barricade</b>. Cost scales with its length.':id==='gate'?'Tap a safe-zone wall <b>adjacent to a road</b> to add a gate. Select it later to reinforce its HP.':id==='supply'?'Tap inside a safe zone to place an <b>ammunition cache</b>. Caches refill defenses stationed in the shelter.':ROOF_CONVERSION_TYPES.has(id)?'Tap an intact building to convert it into a <b>'+t.name+'</b>. Higher roofs provide a bounded range bonus.':id==='strafe'?'Drag to aim a <b>line airstrike</b> (up to 1,100 map units).':supports.includes(t)?'Tap a location to request <b>'+t.name+'</b>. Arrival takes time.':'Tap to deploy <b>'+t.name+'</b>. Garrisons recruit mobile soldiers after the outbreak; other units engage infected.';if(window.innerWidth<=900)closeDrawers()}
  else $('mapTip').innerHTML='Click a unit to <b>inspect and upgrade</b> it. Pan using WASD or right-drag.';renderUI(true)}
 $('polyUndo').onclick=()=>{pendingZone.pop();updatePolyControls()};$('polyFinish').onclick=finishPolyZone;$('polyCancel').onclick=()=>{pendingZone=[];updatePolyControls()};
 function zoneCost(r){return Math.max(85,Math.ceil((55+zoneArea(r)/680)/5)*5)}
@@ -1214,6 +1281,11 @@ function addDefense(id,x,y,free=false,rotation=0){const t=unitSpec(id);if(!t||!t
  if(id==='battleship'&&!shipPlacementWater(x,y)){if(!free)notify('Battleships must be deployed in navigable open water, away from bridges and shorelines.',true);return null}
  if(id==='minefield'&&(!walkable(x,y,4)||zones.some(z=>z.hp>0&&isInZone(x,y,z,12)))){if(!free)notify('Mine fields need open ground outside safe zones and water.',true);return null}
  if(!placementAllowed(x,y)){if(!free)notify('Cannot deploy outside the city boundary.',true);return null}
+ const rooftopMount=['garrison','sniper','turret','mortar','beacon','machinegun'].includes(id),roof=rooftopMount?roofBuildingAt(x,y):null;
+ if(ROOF_CONVERSION_TYPES.has(id)&&!roof){if(!free)notify('Tap an intact building to convert it into a '+t.name.toLowerCase()+'.',true);return null}
+ if(roof&&ROOF_CONVERSION_TYPES.has(id)&&defenses.some(u=>u.hp>0&&ROOF_CONVERSION_TYPES.has(u.type)&&u.roofKey===roof.key)){if(!free)notify('That building already has a tactical conversion. Choose another roof.',true);return null}
+ const supplyZone=id==='supply'?insideSafe(x,y):null;
+ if(id==='supply'&&!supplyZone){if(!free)notify('Ammo caches must be placed inside an intact safe zone.',true);return null}
  if(defenses.some(u=>Math.hypot(u.x-x,u.y-y)<20)){if(!free)notify('Too close to another unit.',true);return null}
  if(!free&&phase==='live'&&id==='tank'){
   const remaining=Math.max(0,(spawnCooldowns.tank||0)-time);
@@ -1227,9 +1299,9 @@ function addDefense(id,x,y,free=false,rotation=0){const t=unitSpec(id);if(!t||!t
  }
  if(!free&&phase==='live'&&id==='helicopter'){budget-=t.price;spawnCooldowns[id]=time+9;arrivals.push({type:id,x,y,age:0,delay:2.7,price:t.price});log('Patrol helicopter requested; arrival inbound.');effectSound('radio');notify('Helicopter approaching · 9s cooldown');renderUI(true);return{queued:true}}
  if(!free)budget-=t.price;
- const roof=['garrison','sniper','turret','mortar','beacon','machinegun'].includes(id)?roofBuildingAt(x,y):null;
- const u={id:unitId++,type:id,x,y,roofKey:roof?.key||null,roofHeight:roof?buildingHeight(roof)+2.5:0,level:1,kills:0,shots:0,rotation,cooldown:rnd(.1,.6),hp:t.health,maxHp:t.health,range:t.range,damage:t.damage,rate:t.rate,arc:t.arc||TAU,price:free?0:t.price,alive:true,flash:0,route:[],routeAt:0,reroute:0,fromDrop:free,temporary:isRoundOnlyUnit(id),holdTimer:6,hadContact:false,recruitClock:2.5+rnd(0,3),recruitedTotal:0,mineArmed:id==='minefield',mineRadius:id==='minefield'?92:0};defenses.push(u);
- if(!free){selected=u;toolId=id;log(t.name+(roof?' secured to rooftop ('+Math.round(u.roofHeight)+'m high).':' positioned on the ground.'));effectSound('deploy');renderUI(true);saveCampaign()}beaconGridDirty=true;return u}
+ const u={id:unitId++,type:id,x,y,roofKey:roof?.key||null,roofHeight:roof?buildingHeight(roof)+2.5:0,structureName:roof?.name||null,supplyZoneId:supplyZone?.id||null,level:1,kills:0,shots:0,rotation,cooldown:rnd(.1,.6),shellReload:id==='tank'?TANK_SHELL_RELOAD*(.42+Math.random()*.58):0,hp:t.health,maxHp:t.health,range:t.range,damage:t.damage,rate:t.rate,arc:t.arc||TAU,price:free?0:t.price,alive:true,flash:0,route:[],routeAt:0,reroute:0,fromDrop:free,temporary:isRoundOnlyUnit(id),holdTimer:6,hadContact:false,recruitClock:2.5+rnd(0,3),recruitedTotal:0,mineArmed:id==='minefield',mineRadius:id==='minefield'?92:0};initializeUnitAmmo(u);defenses.push(u);
+ if(id==='supply'&&supplyZone){const max=zoneAmmoCapacity(supplyZone);supplyZone.ammoMax=max;supplyZone.ammo=Math.min(max,(supplyZone.ammo??0)+Math.round(max*.55))}
+ if(!free){selected=u;toolId=id;const placement=id==='supply'?'stored inside '+(supplyZone?.id?'the safe zone':'cover'):ROOF_CONVERSION_TYPES.has(id)?'converted from '+(u.structureName||'a building')+' ('+Math.round(u.roofHeight)+'m high)':roof?'secured to rooftop ('+Math.round(u.roofHeight)+'m high)':'positioned on the ground';log(t.name+' '+placement+'.');effectSound('deploy');renderUI(true);saveCampaign()}beaconGridDirty=true;return u}
 function strictCross(a,b,c,d){const cross=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);const u=cross(a,b,c),v=cross(a,b,d),w=cross(c,d,a),t=cross(c,d,b);return u*v<-.0001&&w*t<-.0001}
 function polysOverlap(a,b){if(a.some(p=>polyContains(p.x+1e-3*(a.reduce((v,q)=>v+q.x,0)/a.length-p.x),p.y+1e-3*(a.reduce((v,q)=>v+q.y,0)/a.length-p.y),b))||b.some(p=>polyContains(p.x+1e-3*(b.reduce((v,q)=>v+q.x,0)/b.length-p.x),p.y+1e-3*(b.reduce((v,q)=>v+q.y,0)/b.length-p.y),a)))return true;for(let i=0;i<a.length;i++)for(let j=0;j<b.length;j++)if(strictCross(a[i],a[(i+1)%a.length],b[j],b[(j+1)%b.length]))return true;return false}
 let pendingZone=[],zoneDraftPreview=null;
@@ -1271,7 +1343,7 @@ function addZone(r){if(!r.verts)r=snapZone(r);if(phase!=='planning'){notify('She
  if(isNYC()){const points=[[r.x+5,r.y+5],[r.x+r.w-5,r.y+5],[r.x+5,r.y+r.h-5],[r.x+r.w-5,r.y+r.h-5],[r.x+r.w*.5,r.y+r.h*.5]];
   if((r.verts? [...r.verts, ...r.verts.map((p,i)=>({x:(p.x+r.verts[(i+1)%r.verts.length].x)/2,y:(p.y+r.verts[(i+1)%r.verts.length].y)/2}))].map(p=>[p.x,p.y]):points).some(([x,y])=>!nycLandAt(x,y))){notify('Every shelter vertex and edge must lie on unlocked land.',true);return}}
 
- if(zones.some(z=>polysOverlap(zoneVertices(z),zoneVertices(r)))){notify('Shelter interiors cannot overlap. Sharing a corner or edge is allowed.',true);return}const structures=zoneStructureInfo(zoneVertices(r)).count;budget-=c;const z={id:unitId++,type:'zone',...r,structures,hp:1250,maxHp:1250,price:c,saved:0};zones.push(z);selected=z;log('Shelter walls erected around '+structures+' protected structures — place at least one entrance gate.');effectSound('deploy');notify('Walled shelter placed · '+structures+' structures protected. Select GATE (8) and tap its edge.');renderUI(true);saveCampaign()}
+ if(zones.some(z=>polysOverlap(zoneVertices(z),zoneVertices(r)))){notify('Shelter interiors cannot overlap. Sharing a corner or edge is allowed.',true);return}const structures=zoneStructureInfo(zoneVertices(r)).count;budget-=c;const z={id:unitId++,type:'zone',...r,structures,hp:1250,maxHp:1250,price:c,saved:0};initializeZoneAmmo(z,0);zones.push(z);selected=z;log('Shelter walls erected around '+structures+' protected structures — place at least one entrance gate.');effectSound('deploy');notify('Walled shelter placed · '+structures+' structures protected. Select GATE (8) and tap its edge.');renderUI(true);saveCampaign()}
 function addWall(a,b){if(phase!=='planning'){notify('Barricades can only be built during planning.',true);return}
  const length=dist(a,b);if(length<24){notify('Drag to make a longer barricade.',true);return}
  const price=wallCost(a,b);if(budget<price){notify('Insufficient funds for the barrier ($'+price+').',true);return}
@@ -1556,13 +1628,13 @@ function hordeHotspots(){
 function seekHorde(x,y,preferRange=1800){let best=null,score=-1;for(const h of hordeCenters){let d=Math.hypot(h.x-x,h.y-y),s=Math.pow(h.count,.75)/(90+d*.55);if(d<preferRange)s*=1.3;if(s>score){score=s;best=h}}return best}
 function coordinatedArtilleryTarget(u){
  artilleryReservations=artilleryReservations.filter(r=>time-r.time<8);
- const candidates=hordeCenters.filter(h=>Math.hypot(h.x-u.x,h.y-u.y)<=u.range).sort((a,b)=>b.count-a.count||Math.hypot(a.x-u.x,a.y-u.y)-Math.hypot(b.x-u.x,b.y-u.y));
+ const candidates=hordeCenters.filter(h=>Math.hypot(h.x-u.x,h.y-u.y)<=effectiveUnitRange(u)).sort((a,b)=>b.count-a.count||Math.hypot(a.x-u.x,a.y-u.y)-Math.hypot(b.x-u.x,b.y-u.y));
  for(const target of candidates){
   const crowded=target.count>=(u.type==='battleship'?58:30),spacing=u.type==='battleship'?245:112;
   const reserved=artilleryReservations.some(r=>Math.hypot(r.x-target.x,r.y-target.y)<spacing);
   if(!reserved||crowded){artilleryReservations.push({x:target.x,y:target.y,time,unit:u.id});return target}
  }
- const fallback=closestZombie(u.x,u.y,Math.min(u.range,900));
+ const fallback=closestZombie(u.x,u.y,Math.min(effectiveUnitRange(u),900));
  if(fallback)artilleryReservations.push({x:fallback.x,y:fallback.y,time,unit:u.id});
  return fallback;
 }
@@ -1654,13 +1726,14 @@ function updateZombies(dt){const gateSiege=new Map(),wallSiege=new Map(),activeC
  for(const [g,count] of gateSiege){let before=g.hp;g.hp=Math.max(0,g.hp-originalDt*(2+Math.sqrt(count*stride)*9)*threatProfile.siege);g.pressure=count;if(before>0&&g.hp<=0){log('WARNING: Safe-zone gate breached. Infected can enter or escape!');notify('GATE BREACHED — perimeter open!',true);effectSound('warning')}}
  for(const [zone,count] of wallSiege){let before=zone.hp;zone.hp=Math.max(0,zone.hp-originalDt*(1.8+Math.sqrt(count*stride)*4)*threatProfile.siege);if(before>0&&zone.hp<=0){log('Safe-zone wall perimeter collapsed!');effectSound('warning')}}
 }
-function fireUnit(u,target){u.rotation=Math.atan2(target.y-u.y,target.x-u.x);u.flash=.13;u.shots++;const t=unitSpec(u.type); if(u.type==='mortar'||u.type==='battleship'){
+function fireUnit(u,target){if(!consumeUnitAmmo(u))return false;u.rotation=Math.atan2(target.y-u.y,target.x-u.x);u.flash=.13;u.shots++;const t=unitSpec(u.type); if(u.type==='mortar'||u.type==='battleship'){
   const naval=u.type==='battleship',range=Math.hypot(target.x-u.x,target.y-u.y);
   const duration=naval?clamp(range/1100,1.15,4.4):clamp(range/330,.75,1.8);
   shells.push({x1:u.x,y1:u.y,z1:(u.roofHeight||0)+(naval?24:14),x2:target.x,y2:target.y,age:0,duration,radius:naval?210:66,damage:u.damage*(1+.34*(u.level-1)),unit:u,naval});
-  effects.push({type:'ring',x:u.x,y:u.y,r:3,max:19,life:.3,maxLife:.3,color:'#ffe7a5'});gunSound(u.x,u.y,true);return}
-let damage=u.damage*(1+.35*(u.level-1));target.hp-=damage;target.flash=.13;tracers.push({x1:u.x,y1:u.y,z1:(u.roofHeight||0)+12,x2:target.x,y2:target.y,life:u.type==='turret'?.14:u.type==='tank'?.38:.24,maxLife:u.type==='turret'?.14:u.type==='tank'?.38:.24,color:t.color,heavy:u.type==='tank'});if(target.hp<=0){u.kills++;if(u.recruited&&u.homeBase)u.homeBase.kills++;killZombie(target)}gunSound(u.x,u.y,u.type==='tank')
+  effects.push({type:'ring',x:u.x,y:u.y,r:3,max:19,life:.3,maxLife:.3,color:'#ffe7a5'});gunSound(u.x,u.y,true);return true}
+let damage=u.damage*(1+.35*(u.level-1));target.hp-=damage;target.flash=.13;tracers.push({x1:u.x,y1:u.y,z1:(u.roofHeight||0)+12,x2:target.x,y2:target.y,life:u.type==='turret'?.14:u.type==='tank'?.14:.24,maxLife:u.type==='turret'?.14:u.type==='tank'?.14:.24,color:t.color,heavy:u.type==='tank'});if(target.hp<=0){u.kills++;if(u.recruited&&u.homeBase)u.homeBase.kills++;killZombie(target)}gunSound(u.x,u.y,u.type==='tank');return true
 }
+function fireTankShell(u,target){const p=ammoProfile(u);if(!p||!consumeUnitAmmo(u,p.shellUse||7))return false;u.rotation=Math.atan2(target.y-u.y,target.x-u.x);u.flash=.28;u.shots++;const range=Math.hypot(target.x-u.x,target.y-u.y),duration=clamp(range/460,.48,1.15);shells.push({x1:u.x,y1:u.y,z1:15,x2:target.x,y2:target.y,age:0,duration,radius:82,damage:14*(1+.22*(u.level-1)),unit:u,naval:false,tankShell:true});effects.push({type:'ring',x:u.x,y:u.y,r:3,max:24,life:.32,maxLife:.32,color:'#f1d499'});gunSound(u.x,u.y,true);return true}
 
 function targetInsideArc(u,target){if(!u.arc||u.arc>=TAU-.001)return true;const angle=Math.atan2(target.y-u.y,target.x-u.x),delta=Math.atan2(Math.sin(angle-u.rotation),Math.cos(angle-u.rotation));return Math.abs(delta)<=u.arc*.5}
 function closestZombieForUnit(u,range){let best=null,bd=range*range;eachNearby(zombieGrid,u.x,u.y,range,z=>{if(!z.alive||!targetInsideArc(u,z))return;const d=(z.x-u.x)**2+(z.y-u.y)**2;if(d<bd){bd=d;best=z}});return best}
@@ -1698,7 +1771,7 @@ function spawnGarrisonRecruit(base){
   range:t.range,damage:1.4,rate:.38,price:0,alive:true,flash:0,
   route:[],routeAt:0,reroute:0,fromDrop:false,temporary:true,
   recruited:true,garrisonId:base.id,homeBase:base,holdTimer:0,hadContact:false};
- defenses.push(u);base.recruitedTotal=(base.recruitedTotal||0)+1;
+ initializeUnitAmmo(u);defenses.push(u);base.recruitedTotal=(base.recruitedTotal||0)+1;
  effects.push({type:'ring',x:u.x,y:u.y,r:4,max:26,life:.6,maxLife:.6,color:'#7ce9c9'});
  if(selected===base)renderSelected();
  return u
@@ -1715,7 +1788,7 @@ function updateGarrisons(dt){
   if(spawnGarrisonRecruit(u)){activeCounts.set(u.id,active+1);total++}
  }
 }
-function updateDefenses(dt){for(const u of defenses){if(u.hp<=0||u.departed)continue;u.cooldown-=dt;u.flash=Math.max(0,u.flash-dt);if(u.type==='beacon'||u.type==='garrison')continue;
+function updateDefenses(dt){for(const u of defenses){if(u.hp<=0||u.departed)continue;u.cooldown-=dt;u.flash=Math.max(0,u.flash-dt);if(u.type==='beacon'||u.type==='garrison'||u.type==='supply')continue;
  if(u.type==='minefield'){
   if(!u.mineArmed){if(u.cooldown<=0){u.mineArmed=true;u.flash=.16;effects.push({type:'ring',x:u.x,y:u.y,r:4,max:u.mineRadius,life:.35,maxLife:.35,color:'#d7bc78'})}continue}
   const trigger=closestZombie(u.x,u.y,u.mineRadius);
@@ -1724,7 +1797,7 @@ function updateDefenses(dt){for(const u of defenses){if(u.hp<=0||u.departed)cont
  }
  if(u.type==='battleship'){
   if(u.cooldown<=0){const target=coordinatedArtilleryTarget(u);
-   if(target){fireUnit(u,target);u.cooldown=Math.max(46,u.rate/Math.pow(1.12,u.level-1))}else u.cooldown=.55}
+   if(target){u.cooldown=fireUnit(u,target)?BATTLESHIP_RELOAD:.35}else u.cooldown=.55}
   continue
  }
  if(u.type==='helicopter'||u.type==='attackheli'){
@@ -1743,14 +1816,19 @@ function updateDefenses(dt){for(const u of defenses){if(u.hp<=0||u.departed)cont
   else{if(u.reroute<=0){targetPoint(u,roadSafe(u.x+rnd(-250,250),u.y+rnd(-250,250)));u.reroute=2.5+rnd(0,1.5)}moveOnRoute(u,u.type==='tank'?27:42,dt)}
  }
 
+ if(u.type==='tank'){
+   u.shellReload=Math.max(0,(u.shellReload??TANK_SHELL_RELOAD)-dt);
+   if(u.shellReload<=0){const shellTarget=coordinatedArtilleryTarget(u);if(shellTarget&&fireTankShell(u,shellTarget)){u.shellReload=TANK_SHELL_RELOAD;log('Tank fired an explosive shell.')}}
+ }
+
  if(u.recruited){
    let contacts=0;
    eachNearby(zombieGrid,u.x,u.y,12,z=>{if(z.alive&&Math.hypot(z.x-u.x,z.y-u.y)<12)contacts++});
    if(contacts>0){u.hp=Math.max(0,u.hp-dt*Math.min(42,3.2+contacts*3.1));if(u.hp<=0){u.alive=false;effects.push({type:'smoke',x:u.x,y:u.y,r:4,max:15,life:.4,maxLife:.4});continue}}
  }
  if(u.cooldown>0)continue;
- let target=u.type==='mortar'?coordinatedArtilleryTarget(u):closestZombieForUnit(u,u.range*(1+.13*(u.level-1)));
- if(target){fireUnit(u,target);u.cooldown=u.type==='mortar'?Math.max(42,u.rate/Math.pow(1.16,u.level-1)):u.rate/Math.pow(1.16,u.level-1)}else u.cooldown=.15
+ let target=u.type==='mortar'?coordinatedArtilleryTarget(u):closestZombieForUnit(u,effectiveUnitRange(u));
+ if(target){const fired=fireUnit(u,target);u.cooldown=fired?(u.type==='mortar'?MORTAR_RELOAD:u.rate/Math.pow(1.16,u.level-1)):.22}else u.cooldown=.15
  }compactInPlace(defenses,u=>!u.departed&&(!u.recruited||u.hp>0))
 }
 function retireRoundUnits(){
@@ -1872,7 +1950,7 @@ function tick(dt){time+=dt;const sc=scenarioAt();gateFlowTick(dt);if(wallGridDir
  // Rebuild the short-range indices between stages to avoid O(people × zombies) scans.
  if(beaconGridDirty){rebuildGrid(beaconGrid,defenses,activeBeacon);beaconGridDirty=false}rebuildGrid(zombieGrid,zombies);hordeClock-=dt;if(hordeClock<=0){hordeHotspots();hordeClock=batteryMode()? .92 : (deviceProfile.touch ? .78 : .64)}updateCivilians(dt);rebuildGrid(civGrid,people);updateZombies(dt);rebuildGrid(zombieGrid,zombies);crowdNudgeClock+=dt;const crowdCadence=deviceProfile.constrained ? .12 : (deviceProfile.touch ? .075 : 0);if(crowdCadence===0||crowdNudgeClock>=crowdCadence){nudgeCrowds(crowdNudgeClock);crowdNudgeClock=0}
  if(livingPopulation()===0){finish(false);return}
- rebuildGrid(zombieGrid,zombies);rebuildGrid(unitGrid,defenses,activeUnit);updateDefenses(dt);updateGarrisons(dt);updateAircraft(dt);updateShells(dt);updateBuildingCollapses(dt);
+ rebuildGrid(zombieGrid,zombies);rebuildGrid(unitGrid,defenses,activeUnit);updateAmmoLogistics(dt);updateDefenses(dt);updateGarrisons(dt);updateAircraft(dt);updateShells(dt);updateBuildingCollapses(dt);
  ageTransient(effects,dt);ageTransient(tracers,dt);compactInPlace(zombies,aliveEntity);
  populationCull+=dt;if(populationCull>1.4){people=people.filter(p=>p.alive);populationCull=0}
  if(endlessMode){
@@ -1909,7 +1987,7 @@ function drawGate(g,c){const z=zones.find(z=>z.id===g.zoneId);if(!z||z.hp<=0)ret
  c.restore()}
 function drawWall(w,c,opacity=1){if(w.hp<=0)return;c.save();c.globalAlpha=opacity;c.lineCap='round';c.strokeStyle='#26393f';c.lineWidth=14;c.beginPath();c.moveTo(w.ax,w.ay);c.lineTo(w.bx,w.by);c.stroke();c.strokeStyle='#f0c679';c.lineWidth=7;c.setLineDash([10,7]);c.beginPath();c.moveTo(w.ax,w.ay);c.lineTo(w.bx,w.by);c.stroke();c.setLineDash([]);c.restore()}
 function drawUnit(u,c){if(u.hp<=0)return;const t=unitSpec(u.type);if(!t)return;c.save();c.translate(u.x,u.y);
- if(u===selected){c.strokeStyle='#fff';c.lineWidth=1.3;c.setLineDash([7,7]);c.beginPath();c.arc(0,0,u.range*(1+.13*(u.level-1)),0,TAU);c.stroke();c.setLineDash([])}
+ if(u===selected){c.strokeStyle='#fff';c.lineWidth=1.3;c.setLineDash([7,7]);c.beginPath();c.arc(0,0,effectiveUnitRange(u),0,TAU);c.stroke();c.setLineDash([])}
  c.fillStyle='#0a20236b';c.beginPath();c.ellipse(3,5,u.type==='tank'?25:u.type==='helicopter'?28:15,u.type==='tank'?16:10,0,0,TAU);c.fill();
  if(u.type==='battleship'){c.rotate(u.rotation);c.fillStyle='#2e4b58';c.beginPath();c.ellipse(0,0,48,13,0,0,TAU);c.fill();c.fillStyle='#afc1c8';c.fillRect(-31,-9,57,18);c.fillStyle='#496b76';c.fillRect(-10,-6,25,12);c.fillStyle='#d5e1d9';for(const x of [-24,14])c.fillRect(x,-3,16,5)}else if(u.type==='tank'){c.rotate(u.rotation+Math.PI/2);c.fillStyle='#344742';c.fillRect(-14,-21,28,8);c.fillRect(-14,13,28,8);c.fillStyle='#b3b69a';c.fillRect(-12,-15,24,30);c.fillStyle='#5a6d60';c.fillRect(-10,-12,20,24);c.fillStyle='#c2c9ac';c.fillRect(-7,-7,14,17);c.beginPath();c.arc(0,0,7,0,TAU);c.fill();c.fillStyle='#d8ddba';c.fillRect(-2,-23,4,25);c.fillStyle='#53695d';for(let y=-19;y<20;y+=6){c.fillRect(-14,y,3,3);c.fillRect(11,y,3,3)}}
  else if(u.type==='helicopter'||u.type==='attackheli'){c.rotate(u.rotation+Math.PI/2);c.fillStyle='#24434a';c.beginPath();c.ellipse(4,7,21,11,0,0,TAU);c.fill();c.fillStyle=u.type==='attackheli'?'#77a0b6':'#95bcb7';c.fillRect(-5,-25,10,40);c.beginPath();c.ellipse(0,-3,11,17,0,0,TAU);c.fill();c.fillStyle='#4e8790';c.beginPath();c.ellipse(0,-9,8,9,0,0,TAU);c.fill();c.strokeStyle='#172e34';c.lineWidth=2;c.beginPath();c.moveTo(-16,2);c.lineTo(-16,18);c.moveTo(16,2);c.lineTo(16,18);c.stroke();c.save();c.rotate(time*16);c.strokeStyle='#dceceb';c.lineWidth=3;c.beginPath();c.moveTo(-28,0);c.lineTo(28,0);c.moveTo(0,-28);c.lineTo(0,28);c.stroke();c.restore();c.fillStyle='#fff';c.beginPath();c.arc(0,0,2,0,TAU);c.fill()}
@@ -1920,6 +1998,7 @@ function drawUnit(u,c){if(u.hp<=0)return;const t=unitSpec(u.type);if(!t)return;c
  else if(u.type==='machinegun'){c.fillStyle='#454f4f';c.beginPath();c.arc(0,0,13,0,TAU);c.fill();c.fillStyle='#84968a';c.beginPath();c.arc(0,0,8,0,TAU);c.fill();c.rotate(u.rotation);c.fillStyle='#26383a';c.fillRect(-2,-5,28,10);c.fillStyle='#d9c17d';c.fillRect(10,-2,24,4);c.fillStyle='#6d746c';for(let x=0;x<16;x+=5)c.fillRect(x,6,3,4)}
  else if(u.type==='mortar'){c.fillStyle='#5b6468';c.beginPath();c.arc(0,0,13,0,TAU);c.fill();c.fillStyle='#a2aaa8';c.beginPath();c.arc(0,0,9,0,TAU);c.fill();c.fillStyle='#293942';c.fillRect(-4,-11,8,19);c.fillStyle='#d0d4bb';c.beginPath();c.arc(0,-9,5,0,TAU);c.fill()}
  else if(u.type==='beacon'){c.fillStyle='#325966';c.fillRect(-8,-8,16,16);c.fillStyle='#8de5e1';c.fillRect(-4,-4,8,8);c.strokeStyle='#8de5e1';c.lineWidth=2;c.beginPath();c.arc(0,0,17+(Math.sin(time*3)+1)*4,0,TAU);c.stroke()}
+ else if(u.type==='supply'){c.fillStyle='#4b7168';c.fillRect(-14,-11,28,22);c.fillStyle='#c9b86f';c.fillRect(-11,-8,9,16);c.fillRect(2,-8,9,16);c.fillStyle='#dbecd0';c.fillRect(-2,-10,4,20)}
  if(u.type==='attackheli'){c.fillStyle='#e5bc82';c.fillRect(-16,-5,5,17);c.fillRect(11,-5,5,17)}if(u.level>1){c.fillStyle='#fff';c.font='800 11px Segoe UI';c.fillText(''+u.level,13,-14)}if(u.flash>0){c.globalAlpha=Math.min(.7,u.flash/.15*.7);c.fillStyle='#fff';c.beginPath();c.arc(0,0,7,0,TAU);c.fill()}c.restore()}
 function drawLegacyCanvas(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cw,ch);ctx.fillStyle='#9da9a1';ctx.fillRect(0,0,cw,ch);ctx.save();ctx.translate(-cam.x*cam.zoom,-cam.y*cam.zoom);ctx.scale(cam.zoom,cam.zoom);if(staticMap){let sx=clamp(cam.x-12,0,VIS_W),sy=clamp(cam.y-12,0,VIS_H),sw=Math.min(VIS_W-sx,cw/cam.zoom+30),sh=Math.min(VIS_H-sy,ch/cam.zoom+30);if(sw>0&&sh>0)ctx.drawImage(staticMap,sx*staticMap.width/VIS_W,sy*staticMap.height/VIS_H,sw*staticMap.width/VIS_W,sh*staticMap.height/VIS_H,sx,sy,sw,sh)}
  // Dynamic bridge crossings: air support can destroy them to create river barriers.
@@ -2077,7 +2156,7 @@ class CityRenderer{
    gl_Position=vec4(rx*uZoom*2.0/uResolution.x,-(ry*st-z*ct)*uZoom*2.0/uResolution.y,-(ry*ct+z*st)/uDepthRange,1.0);vUv=aUv;}`;
   const heatFs=`#version 300 es
   precision mediump float;uniform sampler2D uHeat;in vec2 vUv;out vec4 fragColor;
-  void main(){vec4 heat=texture(uHeat,vUv);float a=heat.a;if(a<.006)discard;float bright=max(heat.r,max(heat.g,heat.b));vec3 tint=heat.rgb/max(.003,bright);vec3 glow=min(vec3(1.0),tint*(.34+bright*1.25));fragColor=vec4(glow,min(.94,a*.92));}`;
+  void main(){vec4 heat=texture(uHeat,vUv);float a=heat.a;if(a<.006)discard;float bright=max(heat.r,max(heat.g,heat.b));vec3 tint=heat.rgb/max(.003,bright);vec3 glow=min(vec3(1.0),tint*(.38+bright*1.34));fragColor=vec4(glow,min(.98,a*1.06));}`;
   const hp=gl.createProgram();for(const [src,type] of [[heatVs,gl.VERTEX_SHADER],[heatFs,gl.FRAGMENT_SHADER]]){
    const shader=gl.createShader(type);gl.shaderSource(shader,src);gl.compileShader(shader);
    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));gl.attachShader(hp,shader);gl.deleteShader(shader)
@@ -2285,6 +2364,8 @@ class CityRenderer{
    box(xx,yy,.8,18,18,1.6,u.mineArmed?'#c58c55':'#6a6257',rot);for(const a of [0,TAU/3,TAU*2/3]){const p={x:xx+Math.cos(a)*8,y:yy+Math.sin(a)*8};box(p.x,p.y,1.8,3.1,3.1,2.5,u.mineArmed?'#e0c47e':'#827966')}
   }else if(u.type==='beacon'){
    box(xx,yy,10.5,3.2,3.2,21,'#73e0cd');box(xx,yy,24,12,12,5,'#9ff8e2')
+  }else if(u.type==='supply'){
+   box(xx,yy,4,20,16,8,'#4f786b',rot);box(xx,yy,10,16,12,5,'#9cc6a8',rot);for(const side of [-1,1]){const crate=offset(side*6,0);box(crate.x,crate.y,15,5,7,5,'#d6c27f',rot)}
   }
  }
  drawDynamic(){const a=this.dynamic;a.length=0;const box=(...v)=>this.box(a,...v),focus=cameraFocus(),cs=Math.cos(camera3D.yaw),sn=Math.sin(camera3D.yaw),sx=cw/(2*Math.max(NYC_MIN_ZOOM,cam.zoom))+170,sy=ch/(2*Math.max(NYC_MIN_ZOOM,cam.zoom)*Math.sin(camera3D.tilt))+190;
@@ -2535,8 +2616,8 @@ function drawProjectedRange(x,y,r,color,highlight=false,label='',arc=TAU,rotatio
  ctx.restore();}
 function render3DRanges(){let count=0;
  if(showRanges)for(const u of defenses){if(u.hp<=0||!u.range||u.departed||u===selected)continue;const q=project3D(u.x,u.y,2);if(q.x< -320||q.x>cw+320||q.y< -320||q.y>ch+320)continue;
- if(count++>=22)break;drawProjectedRange(u.x,u.y,u.range*(1+.13*(u.level-1)),'#6dc2b8',false,'',u.arc||TAU,u.rotation||0)}
- if(selected?.range&&selected.hp>0)drawProjectedRange(selected.x,selected.y,selected.range*(1+.13*(selected.level-1)),'#c5ffe3',true,unitSpec(selected.type)?.name||'Unit',selected.arc||TAU,selected.rotation||0);
+ if(count++>=22)break;drawProjectedRange(u.x,u.y,effectiveUnitRange(u),'#6dc2b8',false,'',u.arc||TAU,u.rotation||0)}
+ if(selected?.range&&selected.hp>0)drawProjectedRange(selected.x,selected.y,effectiveUnitRange(selected),'#c5ffe3',true,unitSpec(selected.type)?.name||'Unit',selected.arc||TAU,selected.rotation||0);
  if(toolId&&!['zone','wall','gate','strafe'].includes(toolId)&&Number.isFinite(mouse.wx)){const t=unitSpec(toolId),r=t?.range||(toolId==='airstrike'?130:toolId==='paratroopers'?85:0);
  if(r)drawProjectedRange(mouse.wx,mouse.wy,r,'#f8d18c',true,t?.name||'Support')}
 }
@@ -2552,8 +2633,8 @@ function ensureHeatCanvas(){
 }
 function heatmapStamp(kind='zombie'){if(heatState.stamps[kind])return heatState.stamps[kind];const stamp=document.createElement('canvas');stamp.width=128;stamp.height=128;
  const c=stamp.getContext('2d'),g=c.createRadialGradient(64,64,0,64,64,64);
- if(kind==='civilian'){g.addColorStop(0,'rgba(55,183,177,.44)');g.addColorStop(.20,'rgba(38,151,164,.30)');g.addColorStop(.50,'rgba(31,111,151,.14)');g.addColorStop(.78,'rgba(22,78,134,.04)');g.addColorStop(1,'rgba(10,70,130,0)')}
- else{g.addColorStop(0,'rgba(218,43,49,.68)');g.addColorStop(.18,'rgba(202,34,44,.52)');g.addColorStop(.48,'rgba(174,25,39,.27)');g.addColorStop(.76,'rgba(134,13,29,.08)');g.addColorStop(1,'rgba(110,0,20,0)')}
+ if(kind==='civilian'){g.addColorStop(0,'rgba(55,183,177,.27)');g.addColorStop(.20,'rgba(38,151,164,.17)');g.addColorStop(.50,'rgba(31,111,151,.075)');g.addColorStop(.78,'rgba(22,78,134,.022)');g.addColorStop(1,'rgba(10,70,130,0)')}
+ else{g.addColorStop(0,'rgba(229,42,50,.86)');g.addColorStop(.18,'rgba(212,30,43,.70)');g.addColorStop(.48,'rgba(185,21,38,.38)');g.addColorStop(.76,'rgba(142,10,28,.12)');g.addColorStop(1,'rgba(110,0,20,0)')}
  c.fillStyle=g;c.fillRect(0,0,128,128);heatState.stamps[kind]=stamp;return stamp;
 }
 function hordeGlowScale(){return clamp(.72/Math.sqrt(Math.max(.05,cam.zoom)),.42,1.5)}
@@ -2568,7 +2649,7 @@ function paintHordeTexture(){
   for(const b of cells){const radius=Math.max(3.5,clamp(base+Math.sqrt(b.count)*spread,base,kind==='civilian'?220:260)*scale*heatState.glowScale),x=b.x/W*surface.width,y=b.y/H*surface.height;c.globalAlpha=alpha*Math.min(1,.62+Math.log2(b.count+1)*.10);c.drawImage(stamp,x-radius,y-radius,radius*2,radius*2)}c.restore()};
  // Red horde stamps are source-over and drawn last, so infection always wins
  // visual priority over a civilian crowd occupying the same area.
- paint(heatState.civilianCells,'civilian',54,10,.10);paint(heatState.cells,'zombie',50,10,.68*heatState.hordeOpacity);
+ paint(heatState.civilianCells,'civilian',54,10,.052);paint(heatState.cells,'zombie',50,10,.88*heatState.hordeOpacity);
  heatState.dirty=true;
 }
 function updateZombieHeatmap(now=performance.now()){
@@ -2605,7 +2686,7 @@ function drawSoftwareGroundHeat(c){
  if(!settings.hordeVisible)return;
  const cells=updateZombieHeatmap();if((!cells.length&&!heatState.civilianCells.length)||!heatState.canvas)return;
  const f=cameraFocus(),cs=Math.cos(camera3D.yaw),sn=Math.sin(camera3D.yaw),st=Math.sin(camera3D.tilt),A=cs*cam.zoom,B=sn*st*cam.zoom,C=-sn*cam.zoom,D=cs*st*cam.zoom;
- c.save();c.globalAlpha=.82;c.setTransform(dpr*A,dpr*B,dpr*C,dpr*D,dpr*(cw/2-A*f.x-C*f.y),dpr*(ch/2-B*f.x-D*f.y));c.drawImage(heatState.canvas,0,0,W,H);c.restore();
+ c.save();c.globalAlpha=.93;c.setTransform(dpr*A,dpr*B,dpr*C,dpr*D,dpr*(cw/2-A*f.x-C*f.y),dpr*(ch/2-B*f.x-D*f.y));c.drawImage(heatState.canvas,0,0,W,H);c.restore();
 }
 function crowdOverlayBounds(){
  const focus=cameraFocus(),tilt=Math.max(.56,Math.sin(camera3D.tilt)),radius=Math.hypot(cw,ch)/(Math.max(.055,cam.zoom)*tilt)*.72+110,
@@ -2721,6 +2802,8 @@ function renderUI(force=false){const aliveCount=livingPopulation(),total=initial
  $('nextWave').textContent=phase==='lost'?'MISSION FAILED':phase==='planning'?'Awaiting outbreak':endlessMode?(queuedZombies()?'∞ '+fmt(queuedZombies())+' incoming':endlessIntermission>0?'RE-ARM · '+Math.ceil(endlessIntermission)+'s':zombies.length===0?'∞ WAVE '+(endlessWave+1)+' READY':'∞ WAVE '+endlessWave+' · '+Math.max(0,Math.ceil(endlessNextAt-time))+'s'):queuedZombies()?'Incoming '+fmt(queuedZombies()):spawnedWaves===scenarioAt().waves.length?'All surges launched':zombies.length===0?'Quiet '+Math.max(0,5-quietClock).toFixed(1)+'s':Math.max(0,Math.ceil(waveNext-time))+'s / scheduled';
  const forecast=threatDirector(),clearReadout=lastSurgeClearSeconds?' · LAST CLEAR '+lastSurgeClearSeconds.toFixed(1)+'s · PACE +'+Math.round(surgePaceBonus*100)+'%':'';$('waveDetail').textContent=phase==='lost'?'No civilians survived. Restore from the most recent checkpoint.':endlessMode?(endlessIntermission>0?'∞ WAVE '+endlessWave+' CLEARED · '+Math.ceil(endlessIntermission)+'s re-arm window.':'∞ WAVE '+endlessWave+' · RECORD '+endlessBest+' · rising pressure '+forecast.pressure.toFixed(2)+'×. Incoming infected pace themselves as local horde load grows.'):(spawnedWaves===scenarioAt().waves.length?'Final surge underway. Clear every infected to win.':'CAMPAIGN '+campaignThreat.carry.toFixed(2)+'× · NEXT: '+Math.round(forecast.count*(1+surgePaceBonus)*100)+'% horde size · '+Math.round(forecast.speed*(1+surgePaceBonus*.32)*100)+'% speed · '+Math.round(forecast.siege*100)+'% gate pressure. 5 quiet seconds skips the wait.'+clearReadout);
  $('money').textContent='$'+fmt(budget);$('alive').textContent=fmt(aliveCount);$('infected').textContent=fmt(zombies.length);$('saved').textContent=fmt(aliveCount)+' / '+fmt(initialPopulation);$('timer').textContent=ftime(time);$('savedPct').textContent=pct+'%';$('saveBar').style.width=pct+'%';$('integrityPct').textContent=safeIntegrity+'%';$('integrityBar').style.width=safeIntegrity+'%';$('sitrep').textContent=phase==='planning'?'Origin hidden. Snap shelters to the grid; gates only work alongside roads.':phase==='live'?(endlessMode?'Endless Wave '+endlessWave+'. Protect the '+fmt(aliveCount)+' survivors.':'Emergency response active. '+fmt(lost)+' civilians have been infected.'):phase==='paused'?'Operations temporarily paused.':phase==='lost'?'NO SURVIVORS — district lost.':'Scenario completed.';
+ const stockedZones=zones.filter(z=>z.hp>0),stockAmmo=stockedZones.reduce((sum,z)=>sum+(Number(z.ammo)||0),0),stockMax=stockedZones.reduce((sum,z)=>sum+(Number(z.ammoMax)||zoneAmmoCapacity(z)),0),fieldUnits=defenses.filter(u=>u.hp>0&&ammoProfile(u)),fieldAmmoTotal=fieldUnits.reduce((sum,u)=>sum+(Number(u.fieldAmmo)||0),0),fieldAmmoMax=fieldUnits.reduce((sum,u)=>sum+(Number(u.fieldAmmoMax)||fieldAmmoCapacity(u)),0),cacheTotal=defenses.filter(u=>u.type==='supply'&&u.hp>0).length;
+ $('safeAmmo').textContent=fmt(stockAmmo)+' / '+fmt(stockMax);$('safeAmmoBar').style.width=(stockMax?Math.round(stockAmmo/stockMax*100):0)+'%';$('fieldAmmo').textContent=fmt(fieldAmmoTotal)+' / '+fmt(fieldAmmoMax);$('ammoDetail').textContent=phase==='planning'?'Place ammo caches inside safe zones before launch. Building conversions gain a bounded rooftop range bonus.':cacheTotal?' '+cacheTotal+' cache'+(cacheTotal===1?'':'s')+' replenish safe-zone defenses; field units use their carried loadout outside.':'No cache deployed — field units can only use their carried loadout outside shelters.';
  const enough=aliveCount>0,endwaves=spawnedWaves===scenarioAt().waves.length;
  const queued=queuedZombies(),objectiveMarkup='<div class="objective '+(zones.length?'done':'')+'"><span class="check">'+(zones.length?'✓':'·')+'</span>Establish a walled safe zone<strong>'+zones.length+'</strong></div><div class="objective '+(enough?'done':'')+'"><span class="check">'+(enough?'✓':'·')+'</span>Survivors remaining<strong>'+fmt(aliveCount)+'/'+fmt(initialPopulation)+'</strong></div><div class="objective '+(rescued>0?'done':'')+'"><span class="check">'+(rescued>0?'✓':'·')+'</span>Currently sheltered<strong>'+fmt(rescued)+'</strong></div><div class="objective '+(endwaves&&zombies.length===0&&!queued?'done':'')+'"><span class="check">'+(endlessMode?'∞':endwaves&&zombies.length===0&&!queued?'✓':'·')+'</span>'+(endlessMode?'Survive endless waves':'Neutralize EVERY infected after ALL waves')+'<strong>'+fmt(zombies.length)+(queued?' + '+fmt(queued)+' incoming':'')+' · '+(endlessMode?'∞ '+endlessWave+' waves':spawnedWaves+'/'+scenarioAt().waves.length+' waves')+'</strong></div>';
  if(force||objectiveMarkup!==uiObjectivesMarkup){$('objectives').innerHTML=objectiveMarkup;uiObjectivesMarkup=objectiveMarkup}
@@ -2729,15 +2812,15 @@ function renderUI(force=false){const aliveCount=livingPopulation(),total=initial
 }
 function renderSelected(){const target=$('unitInspector');if(!selected){target.innerHTML='<div class="micro">Select a unit, shelter or gate to inspect performance. Select gates to reinforce their health, or garrisons to upgrade soldier recruitment.</div>';return}
  let u=selected,valid=u.type==='zone'?zones.includes(u):u.type==='gate'?gates.includes(u):u.type==='wall'?walls.includes(u):u.type==='bridge'?bridges.includes(u):defenses.includes(u);if(!valid){selected=null;renderSelected();return}
- let name=u.type==='zone'?'Walled safe zone':u.type==='wall'?'Barricade':u.type==='gate'?'Shelter entrance gate':u.type==='bridge'?'Bridge crossing':unitSpec(u.type)?.name||u.type,icon=iconSVG(u.type);
- let html='<div class="unit-icon">'+icon+'</div><div class="unit-name">'+name+'</div><div class="unit-desc">'+(u.type==='zone'?'Shelter walls encircle residents. Gates process 180 people per second. Waiting crowds gather visibly outside each entrance; add gates to clear queues.':u.type==='gate'?'Civilian crowds gather outside this roadside gate when admission slows. Reinforce gate health; build another entrance to increase throughput beyond 180 people/s.':u.type==='wall'?'Barricade section '+(u.section||1)+' / '+(u.sectionCount||1)+'. Each section has its own HP; breaking one does not destroy the others.':u.type==='bridge'?'Airstrikes and mortar shells can disable this bridge, cutting off the ground crossing.':u.type==='garrison'?'Recruiting barracks. Produces independent mobile soldiers that hunt zombies; upgrades speed recruitment and raise the squad limit.':u.recruited?'Mobile garrison recruit. Automatically searches for zombie concentrations.':'Automated response unit deployed on the district map.')+'</div>';
+ let name=u.type==='zone'?'Walled safe zone':u.type==='wall'?'Barricade':u.type==='gate'?'Shelter entrance gate':u.type==='bridge'?'Bridge crossing':u.type==='garrison'?'Building garrison':u.type==='turret'?'Rooftop turret':u.type==='supply'?'Ammunition cache':unitSpec(u.type)?.name||u.type,icon=iconSVG(u.type);
+ let html='<div class="unit-icon">'+icon+'</div><div class="unit-name">'+name+'</div><div class="unit-desc">'+(u.type==='zone'?'Shelter walls encircle residents. Gates process 180 people per second. Ammo caches keep stationed defenses supplied.':u.type==='gate'?'Civilian crowds gather outside this roadside gate when admission slows. Reinforce gate health; build another entrance to increase throughput beyond 180 people/s.':u.type==='wall'?'Barricade section '+(u.section||1)+' / '+(u.sectionCount||1)+'. Each section has its own HP; breaking one does not destroy the others.':u.type==='bridge'?'Air support can disable this bridge, cutting off the ground crossing.':u.type==='garrison'?'Converted '+(u.structureName||'building')+'. Recruits mobile soldiers; its rooftop height improves local sight lines.':u.type==='turret'?'Converted '+(u.structureName||'building')+'. Shelter caches replenish its ammunition while it is inside a safe zone.':u.type==='supply'?'A protected stockpile that expands and replenishes the surrounding safe zone’s ammunition reserve.':u.recruited?'Mobile garrison recruit. Uses carried ammunition in the field and replenishes inside a safe zone.':'Automated response unit deployed on the district map.')+'</div>';
  html+='<div class="line"><span>Integrity</span><span class="value">'+Math.ceil(u.hp)+' / '+Math.ceil(u.maxHp)+'</span></div>';
- if(u.type==='zone')html+='<div class="line"><span>Occupancy / capacity</span><span class="value">'+fmt(u.saved)+' / '+fmt(zoneCapacity(u))+'</span></div><div class="line"><span>Entrances</span><span class="value">'+gateForZone(u).length+'</span></div>';
+ if(u.type==='zone')html+='<div class="line"><span>Occupancy / capacity</span><span class="value">'+fmt(u.saved)+' / '+fmt(zoneCapacity(u))+'</span></div><div class="line"><span>Entrances</span><span class="value">'+gateForZone(u).length+'</span></div><div class="line"><span>Ammo stockpile</span><span class="value">'+fmt(u.ammo||0)+' / '+fmt(u.ammoMax||zoneAmmoCapacity(u))+'</span></div><div class="line"><span>Supply caches</span><span class="value">'+supplyCacheCount(u)+'</span></div>';
  else if(u.type==='gate')html+='<div class="line"><span>Status</span><span class="value">'+(u.hp<=0?'BREACHED':'OPEN TO CIVILIANS')+'</span></div><div class="line"><span>Armor level</span><span class="value">'+(u.level||1)+' / '+MAX_GATE_LEVEL+'</span></div><div class="line"><span>Entry rate</span><span class="value">'+fmt(gateFlowRate(u))+' people/s</span></div><div class="line"><span>Waiting nearby</span><span class="value">'+fmt(u.waiting||0)+'</span></div><div class="line"><span>Admitted</span><span class="value">'+fmt(u.entered||0)+'</span></div>'+((u.level||1)<MAX_GATE_LEVEL?'<button class="panel-btn" id="upgradeBtn">↑ REINFORCE + FLOW — $'+gateUpgradeCost(u)+'</button>':'');
  else if(u.type==='bridge')html+='<div class="line"><span>Crossing</span><span class="value">'+(u.hp>0?'OPEN':'DESTROYED')+'</span></div>';
  else if(u.type==='wall')html+='<div class="line"><span>Barrier length</span><span class="value">'+Math.round(Math.hypot(u.bx-u.ax,u.by-u.ay))+'m</span></div>';
  else{
- if(u.roofKey)html+='<div class="line"><span>Mount</span><span class="value">ROOFTOP · '+Math.round(u.roofHeight)+'m</span></div>';
+ if(u.roofKey)html+='<div class="line"><span>Mount</span><span class="value">ROOFTOP · '+Math.round(u.roofHeight)+'m · '+Math.round((rooftopRangeMultiplier(u)-1)*100)+'% range</span></div>';
  if(u.type==='garrison'){
   const active=defenses.filter(d=>d.recruited&&d.hp>0&&d.garrisonId===u.id).length;
   html+='<div class="line"><span>Barracks level</span><span class="value">'+u.level+' / 4</span></div>';
@@ -2747,8 +2830,11 @@ function renderSelected(){const target=$('unitInspector');if(!selected){target.i
   html+='<div class="line"><span>Total recruited</span><span class="value">'+fmt(u.recruitedTotal||0)+'</span></div>';
   html+='<div class="line"><span>Soldier eliminations</span><span class="value">'+fmt(u.kills||0)+'</span></div>';
  }else if(u.recruited){html+='<div class="line"><span>Assigned garrison</span><span class="value">'+u.garrisonId+'</span></div><div class="line"><span>Infected stopped</span><span class="value">'+fmt(u.kills)+'</span></div>'}
- else html+='<div class="line"><span>Level</span><span class="value">'+u.level+' / 4</span></div><div class="line"><span>Range</span><span class="value">'+Math.round((u.range||0)*(1+.13*(u.level-1)))+'m</span></div><div class="line"><span>Infected stopped</span><span class="value">'+fmt(u.kills)+'</span></div>';
- if(!u.recruited&&u.type!=='beacon'&&u.level<4)html+='<button class="panel-btn" id="upgradeBtn">↑ '+(u.type==='garrison'?'UPGRADE BARRACKS':'UPGRADE')+' — $'+upgradeCost(u)+'</button>'
+ else if(u.type==='supply'){const z=insideSafe(u.x,u.y);html+='<div class="line"><span>Assigned safe zone</span><span class="value">'+(z?'ONLINE':'UNASSIGNED')+'</span></div><div class="line"><span>Stockpile capacity</span><span class="value">'+(z?fmt(z.ammoMax||zoneAmmoCapacity(z)):'—')+'</span></div><div class="line"><span>Restock output</span><span class="value">'+(z?zoneAmmoRegen(z).toFixed(1)+' /s':'—')+'</span></div>'}
+ else html+='<div class="line"><span>Level</span><span class="value">'+u.level+' / 4</span></div><div class="line"><span>Range</span><span class="value">'+Math.round(effectiveUnitRange(u))+'m</span></div><div class="line"><span>Infected stopped</span><span class="value">'+fmt(u.kills)+'</span></div>';
+ const ammo=ammoProfile(u);if(ammo)html+='<div class="line"><span>Ammunition</span><span class="value">'+Math.floor(u.ammo||0)+' / '+Math.floor(u.ammoMax||ammoCapacity(u))+'</span></div><div class="line"><span>Field reserve</span><span class="value">'+Math.floor(u.fieldAmmo||0)+' / '+Math.floor(u.fieldAmmoMax||fieldAmmoCapacity(u))+'</span></div><div class="line"><span>Supply state</span><span class="value">'+(u.ammoState==='shelter'?'SAFE-ZONE CACHE':u.ammoState==='empty'?'OUT OF AMMO':'FIELD LOADOUT')+'</span></div>';
+ if(u.type==='tank')html+='<div class="line"><span>Explosive shell</span><span class="value">'+Math.ceil(Math.max(0,u.shellReload||0))+'s reload</span></div>';
+ if(!u.recruited&&u.type!=='beacon'&&u.type!=='supply'&&u.level<4)html+='<button class="panel-btn" id="upgradeBtn">↑ '+(u.type==='garrison'?'UPGRADE BARRACKS':'UPGRADE')+' — $'+upgradeCost(u)+'</button>'
 }
  if(!u.recruited&&(u.price||0)>0)html+='<button class="panel-btn danger" id="refundBtn">× DISMANTLE (REFUND $'+Math.floor(u.price*.7)+')</button>';target.innerHTML=html;if($('upgradeBtn'))$('upgradeBtn').onclick=upgradeSelected;if($('refundBtn'))$('refundBtn').onclick=refundSelected}
 function upgradeCost(u){return Math.ceil((u.price*.64*u.level)/5)*5}
@@ -2765,10 +2851,11 @@ function upgradeSelected(){
  if(!selected.level||selected.level>=4||selected.recruited)return;
  const cost=upgradeCost(selected);if(budget<cost){notify('Not enough funds to upgrade.',true);return}
  budget-=cost;selected.level++;selected.maxHp+=28;selected.hp+=28;
+ initializeUnitAmmo(selected);
  log(selected.type==='garrison'?'Barracks upgraded. More recruits, faster training.':'Defense unit upgraded to level '+selected.level+'.');
  renderUI(true);saveCampaign();playTone(690,.12,.018)
 }
-function refundSelected(){if(!selected)return;const u=selected;budget+=Math.floor(u.price*.7);if(u.type==='zone'){zones=zones.filter(x=>x!==u);gates=gates.filter(g=>g.zoneId!==u.id)}else if(u.type==='gate')gates=gates.filter(x=>x!==u);else if(u.type==='wall'){walls=walls.filter(x=>x!==u);wallGridDirty=true;}else defenses=defenses.filter(x=>x!==u&&(u.type!=='garrison'||x.garrisonId!==u.id));selected=null;log('Deployment dismantled; partial funds recovered.');beaconGridDirty=true;renderUI(true);saveCampaign();playTone(330,.06,.018)}
+function refundSelected(){if(!selected)return;const u=selected;budget+=Math.floor(u.price*.7);if(u.type==='zone'){zones=zones.filter(x=>x!==u);gates=gates.filter(g=>g.zoneId!==u.id)}else if(u.type==='gate')gates=gates.filter(x=>x!==u);else if(u.type==='wall'){walls=walls.filter(x=>x!==u);wallGridDirty=true;}else defenses=defenses.filter(x=>x!==u&&(u.type!=='garrison'||x.garrisonId!==u.id));for(const z of zones)initializeZoneAmmo(z);selected=null;log('Deployment dismantled; partial funds recovered.');beaconGridDirty=true;renderUI(true);saveCampaign();playTone(330,.06,.018)}
 function findSelected(p){
  // Resolve overlapping map objects by the closest real hit, rather than by
  // array order. This keeps mobile taps deterministic around gates and walls.
@@ -2834,7 +2921,7 @@ canvas.addEventListener('pointerup',e=>{
 canvas.addEventListener('pointercancel',e=>{touchPoints.delete(e.pointerId);touchGesture=null;pinch=null;mouse.pan=false;mouse.orbit=false;mouse.down=false;drag=null;canvas.classList.remove('panning')});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());canvas.addEventListener('wheel',e=>{e.preventDefault();const m=mapPointer(e);zoomAt(e.deltaY,m.x,m.y)},{passive:false});
 mini.addEventListener('pointerdown',e=>{let r=mini.getBoundingClientRect();centerCamera((e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*H)});
-function showHelp(){let content='<div class="eyebrow">OPERATIONS MANUAL / QUICK REFERENCE</div><h1>HOW TO <span>PLAY</span></h1><p>Select a map from the campaign menu. The New York City choice uses a near-1:1-scale, 20-stage five-borough map with shoreline-based terrain and bridge crossings; each borough unlocks over four stages; locked boroughs remain visible in grayscale. Tap the minimap to jump across NYC. The city uses stylized polygon buildings. Borough coastlines and streets are simplified rather than exact real-world building locations. Use SAVE or LOAD in the deployment panel to store and restore your exact current operation in three browser-local slots. Active outbreaks resume paused. Campaign levels retain permanent shelters, gates, defenses, tanks, upgrades and unspent funding, while soldiers and emergency responders withdraw at the end of each level. Completing the last stage unlocks an optional Endless Mode on the final city: survive unlimited waves, growing threat, and earn funds for each clear. A between-wave checkpoint saves your defenses and surviving population. New zombie surges never spawn inside an active safe zone. Shelter gates cost $110 and admit up to 180 people per second and can be upgraded for more health; overflow civilians wait outside or use other gates. Shelters are cheaper, snap to a 24m grid, and attach to neighboring shelter corners, and have generous capacity; gates cost $110 and must face an adjacent road. Barricades can extend any distance at a length-based price, and split into individual breakable sections. Turrets, lookouts, barracks, beacons and mortars can attach to rooftops by tapping buildings. Garrisons slowly recruit limited mobile ground soldiers during outbreaks, and upgrades improve capacity and recruitment rate. Recruits and emergency soldiers demobilize at the end of each level; tanks and other permanent defenses carry forward. Evacuation beacons are now $65 with a 420m range. Heavy explosions may collapse buildings onto infected. The expanding 3D metropolis has bridges that air support can disable. Rotate the 3D camera for a different angle. Fragile zombies still fall to one shot, but the saved campaign threat escalates between levels and the adaptive director grows waves, movement speed and siege damage in response to civilians staying alive and successful eliminations. Five quiet seconds automatically launch the next surge, including in Endless Mode. Every civilian alive counts toward the saved population, whether inside or outside a safe zone. You lose if all civilians die. Weighted moving civilian groups track populations up to 220,000 on standard maps and 1.1 million on NYC, without simulating every person individually. They move faster than civilians but no longer sprint impossibly fast. Sound starts on after your first interaction.</p><div class="cards"><div class="info-card"><b>DEFENSE / PLANNING</b><p>Safe zones: tap multiple vertices, FINISH or tap first corner to close, UNDO to edit. Gates work along road-facing polygon edges. 1 Garrison (recruits temporary soldiers) · 2 Lookout · 3 Turret · 4 Mortar · 5 Safe zone (drag) · 6 Evacuation beacon ($65; 420m) · 7 Barricade (drag) · 8 Gate (tap wall) · 9 Tank · 0 Patrol helicopter. Tanks deploy instantly in planning, and are airdropped mid-outbreak. Battleships deploy only on waterways and automatically bombard distant hordes.</p></div><div class="info-card"><b>DEFENSE / OUTBREAK</b><p>During outbreaks, Garrison, Lookout, Patrol Helicopter, and Tank are available under Defense. Tanks are delivered by transport plane with an arrival delay and cooldown; tanks and defensive helicopters carry between stages.</p></div><div class="info-card"><b>EMERGENCY RESPONSE</b><p>F Ground squad · Q Airstrike · E Aimable line airstrike (drag to aim) · R Paratroopers · H Attack helicopter. Emergency ground squads, paratroopers and attack helicopters are temporary and do not carry into the next stage. The attack helicopter also withdraws when the area is cleared. Emergency tools automatically deselect after a successful request. The extended line airstrike costs $540 and shows its coverage while aiming.</p></div><div class="info-card"><b>MOBILE & DESKTOP</b><p>Mobile: TOOLS and INTEL panels; drag to aim line airstrikes, one-finger pan, pinch zoom, tap to place, drag to build zones and barriers, ⟳ 3D to orbit. Desktop: G start, V toggle projected weapon ranges, Space pause, WASD pan, wheel zoom, right-drag pan, [ / ] rotate camera. Mobile: RNG toggles ranges.</p></div></div><div class="buttons"><button id="closeHelp">BACK TO MAP →</button></div>';$('modalContent').innerHTML=content;$('modalOverlay').classList.remove('hidden');closeDrawers();$('closeHelp').onclick=()=>$('modalOverlay').classList.add('hidden')}
+function showHelp(){let content='<div class="eyebrow">OPERATIONS MANUAL / QUICK REFERENCE</div><h1>HOW TO <span>PLAY</span></h1><p>Select a map from the campaign menu. The New York City choice uses a near-1:1-scale, 20-stage five-borough map with shoreline-based terrain and bridge crossings; each borough unlocks over four stages; locked boroughs remain visible in grayscale. Tap the minimap to jump across NYC. The city uses stylized polygon buildings. Borough coastlines and streets are simplified rather than exact real-world building locations. Use SAVE or LOAD in the deployment panel to store and restore your exact current operation in three browser-local slots. Active outbreaks resume paused. Campaign levels retain permanent shelters, gates, defenses, tanks, upgrades and unspent funding, while soldiers and emergency responders withdraw at the end of each level. Completing the last stage unlocks an optional Endless Mode on the final city: survive unlimited waves, growing threat, and earn funds for each clear. A between-wave checkpoint saves your defenses and surviving population. New zombie surges never spawn inside an active safe zone. Shelter gates cost $110 and admit up to 180 people per second and can be upgraded for more health; overflow civilians wait outside or use other gates. Shelters are cheaper, snap to a 24m grid, and attach to neighboring shelter corners, and have generous capacity; gates cost $110 and must face an adjacent road. Convert an intact building into a garrison or rooftop turret by selecting it from the loadout and tapping the building. Tall roofs grant a bounded range bonus. Ammo caches can only be placed inside safe zones; stationed defenses replenish there, while field units rely on their carried reserve. Garrisons slowly recruit limited mobile ground soldiers during outbreaks, and upgrades improve capacity and recruitment rate. Recruits and emergency soldiers demobilize at the end of each level; tanks and other permanent defenses carry forward. Tanks use sustained machine-gun fire plus one explosive shell every 30 seconds. Mortars reload in 30 seconds; battleship artillery reloads in one minute. The expanding 3D metropolis has bridges that air support can disable. Rotate the 3D camera for a different angle. The saved campaign threat escalates between levels and the adaptive director grows waves, movement speed and gate damage in response to civilians staying alive and successful eliminations. Five quiet seconds automatically launch the next surge, including in Endless Mode. Every civilian alive counts toward the saved population, whether inside or outside a safe zone. You lose if all civilians die. Weighted moving civilian groups track populations up to 220,000 on standard maps and 1.1 million on NYC, without simulating every person individually. They move faster than civilians but no longer sprint impossibly fast. Sound starts on after your first interaction.</p><div class="cards"><div class="info-card"><b>DEFENSE / PLANNING</b><p>Safe zones: tap multiple vertices, FINISH or tap first corner to close, UNDO to edit. Gates work along road-facing polygon edges. 1 Building garrison · 2 Lookout · 3 Rooftop turret · 4 Mortar (30s reload) · 5 Safe zone · 6 Evacuation beacon · 7 Barricade · 8 Gate · 9 Tank · 0 Patrol helicopter · L Ammo cache. Tanks deploy instantly in planning, and are airdropped mid-outbreak. Battleships deploy only on waterways and retain their one-minute artillery reload.</p></div><div class="info-card"><b>AMMUNITION</b><p>Mounted and mobile combat units use magazines plus a finite field reserve. Ammo caches create fast, renewable stockpiles only inside a protected safe zone. Keep defenses sheltered if you want them supplied through a long operation.</p></div><div class="info-card"><b>EMERGENCY RESPONSE</b><p>F Ground squad · Q Airstrike · E Aimable line airstrike (drag to aim) · R Paratroopers · H Attack helicopter. Emergency ground squads, paratroopers and attack helicopters are temporary and do not carry into the next stage.</p></div><div class="info-card"><b>MOBILE & DESKTOP</b><p>Mobile: BUILD opens the compact card loadout, INTEL opens situation and unit information, and orbit mode turns a drag into camera rotation and tilt. Desktop: use the quick loadout, full deployment catalogue, G start, V toggle projected ranges, Space pause, WASD pan, wheel zoom, and right-drag orbit.</p></div></div><div class="buttons"><button id="closeHelp">BACK TO MAP →</button></div>';$('modalContent').innerHTML=content;$('modalOverlay').classList.remove('hidden');closeDrawers();$('closeHelp').onclick=()=>$('modalOverlay').classList.add('hidden')}
 function showSettings(){
  const perf=settings.performance;
  $('modalContent').innerHTML='<div class="eyebrow">FIELD SETTINGS</div><h1>CONTROL &amp; <span>PERFORMANCE</span></h1><p>These preferences stay on this device. Battery mode reduces visual work only; it never changes simulation difficulty.</p><div class="settings-list"><label class="setting-row"><span><b>Horde + civilian overlay</b><small>Show the precise strategic density layer.</small></span><input id="settingHorde" type="checkbox" '+(settings.hordeVisible?'checked':'')+'></label><label class="setting-row"><span><b>Pause when the outbreak begins</b><small>Start the scenario paused so you can review the first response.</small></span><input id="settingAutoPause" type="checkbox" '+(settings.autoPauseOutbreak?'checked':'')+'></label><label class="setting-row"><span><b>Invert horizontal orbit</b><small>Right-drag turns the camera in the inverted X direction.</small></span><input id="settingInvert" type="checkbox" '+(settings.invertOrbitX?'checked':'')+'></label><div class="setting-block"><b>Visual performance</b><small>Choose how much rendering work this device should do.</small><div class="setting-options"><button data-performance="auto" class="'+(perf==='auto'?'selected':'')+'">AUTO</button><button data-performance="battery" class="'+(perf==='battery'?'selected':'')+'">BATTERY</button><button data-performance="quality" class="'+(perf==='quality'?'selected':'')+'">QUALITY</button></div></div></div><div class="buttons"><button class="secondary" id="closeSettings">DONE</button></div>';
@@ -2885,6 +2972,7 @@ async function restoreFull(d){$('reviewControls').classList.add('hidden');if(!d|
    for(const b of futureCityBuildings)if(!known.has(b.key))buildings.push(b);
  }
  campaignCheckpoint=d.checkpoint||d.layout;prevPhase=d.prevPhase||'live';showRanges=d.showRanges!==false;soundEnabled=d.soundEnabled!==false;Object.assign(cam,d.cam||{});Object.assign(camera3D,d.camera3D||{});if(Math.abs(camera3D.tilt-0.85)<0.012)camera3D.tilt=1.32;
+ for(const z of zones)initializeZoneAmmo(z);for(const u of defenses){initializeUnitAmmo(u);if(u.type==='tank'&&!Number.isFinite(u.shellReload))u.shellReload=TANK_SHELL_RELOAD*.72}
  rebuildBuildingGrid();rebuildWallGrid();refreshNavigation();rebuildGrid(civGrid,people);rebuildGrid(zombieGrid,zombies);rebuildGrid(unitGrid,defenses,activeUnit);beaconGridDirty=true;hordeHotspots();refreshHumanClusters();world3D.needsBuild=true;selected=null;toolId=null;drag=null;
  const savedPhase=d.phase;phase=savedPhase==='planning'?'planning':'paused';
  if(savedPhase!=='planning'){$('startBtn').style.display='none';$('pauseBtn').style.display='';$('phaseLabel').textContent=endlessMode?'ENDLESS SURVIVAL — PAUSED':'OUTBREAK ACTIVE — PAUSED';$('phaseDot').style.background='#e68d88';$('mapTip').textContent='Saved operation restored. Resume whenever ready.';$('mapTip').classList.add('warn')}
