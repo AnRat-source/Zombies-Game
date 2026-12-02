@@ -203,6 +203,8 @@ const parkCorner=(lat,fraction)=>{const band=manhattanLongitudeBand(lat);return 
 const CENTRAL_PARK_POLY=[parkCorner(40.7681,.30),parkCorner(40.8004,.30),parkCorner(40.7971,.70),parkCorner(40.7645,.70)];
 let manhattanRoads=[],nycRoadSegments=[],nycRoadBuckets=new Map(),nycRoadTexture=null,nycRoadTextureBounds=null;
 const NYC_ROAD_CELL=150;
+const nycGridRoadHalfWidth=()=>25*nycScale();
+const nycBuildingRoadInset=()=>nycGridRoadHalfWidth()+14*nycScale();
 const roadBucketKey=(x,y)=>x+','+y;
 function pointRoadDistance(x,y,r){const dx=r.bx-r.ax,dy=r.by-r.ay,dd=dx*dx+dy*dy||1,t=clamp(((x-r.ax)*dx+(y-r.ay)*dy)/dd,0,1),px=r.ax+dx*t,py=r.ay+dy*t;return Math.hypot(x-px,y-py)}
 function nearestManhattanRoad(x,y){
@@ -280,14 +282,25 @@ function drawManhattanVectorRoads(c){
  c.save();c.lineCap='round';c.lineJoin='round';stroke('#426575',6);stroke('#6f8990',0);
  c.strokeStyle='#afbdaf';c.lineWidth=1.15;c.setLineDash([10,17]);c.beginPath();for(const road of nycRoadSegments)if(road.width>=18){c.moveTo(road.ax,road.ay);c.lineTo(road.bx,road.by)}c.stroke();c.setLineDash([]);c.restore();
 }
+function drawNYCOuterRoadImage(c){
+ // The outer boroughs use the same regular planning grid as their buildings.
+ // Drawing that grid into the shared image prevents a road plane from drifting
+ // away from the 3D geometry or exposing roads through water.
+ const step=Math.max(150,Math.round(58*nycScale())),segments=[];
+ const collect=(vertical,coord)=>{let start=null,limit=vertical?H:W;for(let at=0;at<limit;at+=step){const end=Math.min(limit,at+step),mid=(at+end)*.5,x=vertical?coord:mid,y=vertical?mid:coord,on=!!nycPreviewBoroughAt(x,y)&&!withinManhattan(x,y);if(on&&start===null)start=at;if((!on||end===limit)&&start!==null){const finish=on&&end===limit?end:at;if(finish-start>step*.35)segments.push({vertical,coord,start,finish});start=null}}};
+ for(const x of XROADS)collect(true,x);for(const y of YROADS)collect(false,y);
+ const stroke=(width,color,dashed=false)=>{c.beginPath();for(const s of segments){if(s.vertical){c.moveTo(s.coord,s.start);c.lineTo(s.coord,s.finish)}else{c.moveTo(s.start,s.coord);c.lineTo(s.finish,s.coord)}}c.strokeStyle=color;c.lineWidth=width;c.setLineDash(dashed?[10*nycScale(),17*nycScale()]:[]);c.stroke();c.setLineDash([])};
+ c.save();c.lineCap='butt';stroke(nycGridRoadHalfWidth()*2+10*nycScale(),'#426575');stroke(19*nycScale()*2,'#6f8990');stroke(1.2*nycScale(),'#afbdaf',true);c.restore();
+}
 function buildManhattanRoadTexture(){
  nycRoadTexture=null;nycRoadTextureBounds=null;
- if(activeMap!=='nyc'||!nycRoadSegments.length)return;
- const box=nycBoroughBox('Manhattan'),scale=nycScale(),pad=80,left=box.left*scale-pad,right=box.right*scale+pad,top=box.top*scale-pad,bottom=box.bottom*scale+pad,width=right-left,height=bottom-top;
- const longEdge=batteryMode()?1024:deviceProfile.constrained?1536:2048,pixelHeight=longEdge,pixelWidth=clamp(Math.round(longEdge*width/height),256,768),canvas=document.createElement('canvas');
- canvas.width=pixelWidth;canvas.height=pixelHeight;const c=canvas.getContext('2d',{alpha:true}),pixelsPerWorld=pixelHeight/height;
- c.setTransform(pixelsPerWorld,0,0,pixelsPerWorld,-left*pixelsPerWorld,-top*pixelsPerWorld);drawManhattanVectorRoads(c);
- nycRoadTexture=canvas;nycRoadTextureBounds={left,right,top,bottom};
+ if(activeMap!=='nyc')return;
+ // One cached image plane is the source of truth for every NYC road. It is
+ // intentionally bounded for older phones; buildings remain independent 3D.
+ const longEdge=batteryMode()?768:deviceProfile.constrained||deviceProfile.touch?1024:1536,canvas=document.createElement('canvas');
+ canvas.width=longEdge;canvas.height=longEdge;const c=canvas.getContext('2d',{alpha:true}),pixelsPerWorld=longEdge/Math.max(W,H);
+ c.setTransform(pixelsPerWorld,0,0,pixelsPerWorld,0,0);drawNYCOuterRoadImage(c);drawManhattanVectorRoads(c);
+ nycRoadTexture=canvas;nycRoadTextureBounds={left:0,right:W,top:0,bottom:H};
 }
 function manhattanBasis(){
  const south=nycProject(-74.010,40.704),north=nycProject(-73.927,40.875),len=Math.hypot(north.x-south.x,north.y-south.y);
@@ -571,7 +584,9 @@ function notify(s,bad=false){const e=$('toast');e.textContent=s;e.style.borderCo
 function log(s){feed.unshift({time:ftime(time),text:s});feed=feed.slice(0,5);$('radioFeed').innerHTML=feed.map(x=>'<div class="feeditem"><span class="feedtime">'+x.time+'</span>'+x.text+'</div>').join('')}
 function* makeCitySteps(){const config=MAPS[activeMap],rand=rng(config.seed);buildings=[];parks=[];lots=[];manhattanRoads=[];futureBridges=[];
  for(let iy=0;iy<YROADS.length-1;iy++)for(let ix=0;ix<XROADS.length-1;ix++){if(ix===0&&iy%3===0)yield 1;const localRand=rng((config.seed+Math.imul(ix+1,100003)+Math.imul(iy+1,17837))>>>0);
-  const streetMargin=activeMap==='nyc'?18:isNYC()?27*nycScale():27;
+  // The borough-grid road image and building setbacks share this exact width.
+  // Keeping one measure avoids the old floating-road / building overlap.
+  const streetMargin=activeMap==='nyc'?nycBuildingRoadInset():isNYC()?27*nycScale():27;
   const xa=XROADS[ix]+streetMargin,xb=XROADS[ix+1]-streetMargin,ya=YROADS[iy]+streetMargin,yb=YROADS[iy+1]-streetMargin;
   const dw=xb-xa,dh=yb-ya,rv=localRand();
   const district=isNYC()?nycPreviewBoroughAt(xa+dw*.5,ya+dh*.5):null;
@@ -666,7 +681,7 @@ function* makeCitySteps(){const config=MAPS[activeMap],rand=rng(config.seed);bui
      !reservedBridgeDecks.some(br=>nycBridgeDistance(b.x+b.w/2,b.y+b.h/2,br)<br.deckWidth/2+(activeMap==='nyc'?30:13*nycScale())));
  if(activeMap!=='classic'){parks=parks.filter(b=>!rivers.some(r=>b.x<r.x+r.w+10&&b.x+b.w>r.x-10));lots=lots.filter(b=>!rivers.some(r=>b.x<r.x+r.w+10&&b.x+b.w>r.x-10));}
  buildManhattanRoadTexture();
- staticMap=document.createElement('canvas');const mapScale=isNYC()?Math.min(.48,3300/W):1;
+ staticMap=document.createElement('canvas');const nycMapEdge=batteryMode()?768:deviceProfile.constrained||deviceProfile.touch?1024:1536,mapScale=isNYC()?Math.min(.48,nycMapEdge/W):1;
  staticMap.width=Math.ceil(VIS_W*mapScale);staticMap.height=Math.ceil(VIS_H*mapScale);const c=staticMap.getContext('2d');c.scale(mapScale,mapScale);
  // A flat blue tactical surface keeps the city wholly game-authored and offline.
  c.fillStyle=isNYC()?'#143f61':'#adb6af';c.fillRect(0,0,VIS_W,VIS_H);
@@ -680,7 +695,8 @@ function* makeCitySteps(){const config=MAPS[activeMap],rand=rng(config.seed);bui
   c.beginPath();const cp=CENTRAL_PARK_POLY;c.moveTo(cp[0].x*sc,cp[0].y*sc);for(let i=1;i<cp.length;i++)c.lineTo(cp[i].x*sc,cp[i].y*sc);c.closePath();c.fillStyle='#7b9f83';c.fill();c.restore()}
  for(const p of parks){c.fillStyle='#91b19e';c.fillRect(p.x-8,p.y-8,p.w+16,p.h+16);c.strokeStyle='#c6c8b4';c.lineWidth=4;c.strokeRect(p.x-5,p.y-5,p.w+10,p.h+10);c.fillStyle='#b8c8ac';c.fillRect(p.x+p.w*.42,p.y,7,p.h);c.fillRect(p.x,p.y+p.h*.47,p.w,7);for(const t of p.trees){c.fillStyle='#6e9481';c.beginPath();c.arc(t.x+1,t.y+1,t.r+1,0,TAU);c.fill();c.fillStyle='#a3c2a2';c.beginPath();c.arc(t.x-1,t.y-2,t.r*.7,0,TAU);c.fill()}}
  for(const l of lots){c.fillStyle='#aaaead';c.fillRect(l.x-6,l.y-6,l.w+12,l.h+12);c.strokeStyle='#e4e0d0';c.lineWidth=1.5;if(!l.angle){for(let px=l.x+9;px<l.x+l.w;px+=18){c.beginPath();c.moveTo(px,l.y+6);c.lineTo(px,l.y+l.h-6);c.stroke()}}else{for(let py=l.y+9;py<l.y+l.h;py+=18){c.beginPath();c.moveTo(l.x+6,py);c.lineTo(l.x+l.w-6,py);c.stroke()}}}
- // Manhattan uses the same cached official-road texture in both renderers.
+ // NYC uses a single cached map image for roads in both renderers. Buildings
+ // are added above it as 3D geometry, so the city stays readable and aligned.
  if(activeMap==='nyc'&&nycRoadTexture&&nycRoadTextureBounds){const b=nycRoadTextureBounds;c.drawImage(nycRoadTexture,b.left,b.top,b.right-b.left,b.bottom-b.top)}else{
   for(const x of VIS_XROADS){const roadWide=25*nycScale(),roadCore=19*nycScale();c.fillStyle='#8f9b9a';c.fillRect(x-roadWide,0,2*roadWide,VIS_H);c.fillStyle='#a3aeaa';c.fillRect(x-roadCore,0,2*roadCore,VIS_H)}
   for(const y of VIS_YROADS){const roadWide=25*nycScale(),roadCore=19*nycScale();c.fillStyle='#8f9b9a';c.fillRect(0,y-roadWide,VIS_W,2*roadWide);c.fillStyle='#a3aeaa';c.fillRect(0,y-roadCore,VIS_W,2*roadCore)}
@@ -963,6 +979,9 @@ function safeWavePoint(x,y,margin=12){
 }
 function safeWaveOrigin(avoid=[]){
  for(let n=0;n<110;n++){const p=roadSpawn(Math.random);if(safeWavePoint(p.x,p.y,28)&&avoid.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>Math.max(360,Math.min(W,H)*.13)))return p}
+ // NYC has a precomputed road/land spawn set. Do not fall through to a
+ // multi-million-cell scan if it is unexpectedly saturated on a phone.
+ if(isNYC()&&nycSpawnPoints.length)return null;
  // Rare near-saturation fallback; intentionally never return a coordinate in a shelter.
  for(let gy=25;gy<H-25;gy+=24)for(let gx=25;gx<W-25;gx+=24){if(safeWavePoint(gx,gy,20)&&avoid.every(q=>Math.hypot(gx-q.x,gy-q.y)>260))return{x:gx,y:gy}}
  return null;
@@ -1334,8 +1353,9 @@ function advanceSurgeSpawns(dt){if(!pendingSurges.length)return;
 function queuedZombies(){let total=0;for(const q of pendingSurges)total+=q.remaining;return total}
 
 function begin(){if(phase!=='planning')return;audioReady();if(zones.length===0){notify('Place at least one safe zone before launching.',true);return}if(zones.some(z=>!gateForZone(z).length)){notify('Each safe zone needs an entrance gate (tool 8).',true);return}
- // Concealed, freshly randomized on every playthrough; no displayed planning marker.
- const ix=Math.floor(rnd(1,XROADS.length-1)),iy=Math.floor(rnd(1,YROADS.length-1));outbreak={x:XROADS[ix]+rnd(-12,12),y:YROADS[iy]+rnd(-12,12)};if(!safeWavePoint(outbreak.x,outbreak.y,25))outbreak=safeWaveOrigin();if(!outbreak){notify('No safe outdoor outbreak location is available. Make room outside the shelters.',true);return;}
+ // NYC's shared road-map spawn set is valid for every map and avoids relying
+ // on the older synthetic grid when choosing an outbreak origin.
+ outbreak=safeWaveOrigin();if(!outbreak){notify('No safe outdoor outbreak location is available. Make room outside the shelters.',true);return;}
  // Planning mutations already checkpoint themselves. Do not rescan every NYC
  // building and synchronously rewrite storage when the player presses Start.
  if(!campaignCheckpoint)saveCampaign();phase='live';time=0;humanSearchClock=.22;hordeClock=.32;crowdNudgeClock=0;heatState.until=performance.now()+220;surgeStartedAt=time;hadActiveSurge=true;spawnCluster(scenarioAt().seedCount);rebuildGrid(zombieGrid,zombies);$('phaseLabel').textContent='OUTBREAK ACTIVE — CONTAINMENT IN PROGRESS';$('phaseDot').style.background='#e68d88';$('phaseDot').style.boxShadow='0 0 8px #e68d8855';$('startBtn').style.display='none';$('pauseBtn').style.display='';$('mapTip').innerHTML='<b>OUTBREAK ACTIVE.</b> Garrison, Lookout, Patrol Helicopter and Tank remain under Defense. Tanks arrive by plane mid-round; emergency soldiers leave after the level.';toolId=null;updateToolUi();$('mapTip').classList.add('warn');log('WARNING: Unpredictable infection origin confirmed.');notify('Outbreak detected! Defend your shelters.');effectSound('warning');updateButtons()}
@@ -2066,8 +2086,9 @@ class CityRenderer{
   for(const p of parks){box(p.x+p.w/2,p.y+p.h/2,-2,p.w+16,p.h+16,1.6,p.locked?'#858b89':'#5b9177');
    if(p.locked)continue;for(const tree of p.trees){box(tree.x,tree.y,3.6,2.5,2.5,8,'#705c42');box(tree.x,tree.y,9,10,10,8,'#4d8466');box(tree.x-1.2,tree.y-.5,13,6.5,6.5,3,'#66a581')}}
   for(const l of lots)box(l.x+l.w/2,l.y+l.h/2,-2,l.w,l.h,1.7,l.locked?'#657078':'#224d67');
-  if(isNYC()){
-   // Short visible street segments stop at the real-world-shaped coastline.
+  if(isNYC()&&!(activeMap==='nyc'&&!this.software&&nycRoadTexture)){
+   // Software fallback keeps simple physical road strips. WebGL NYC uses the
+   // one shared road-map image plane instead, so it cannot misalign with lots.
    const stride=activeMap==='nyc'?260:42*nycScale(),streetWidth=activeMap==='nyc'?1:nycScale();
    for(const x of XROADS)for(let y=20;y<H-20;y+=stride){if(!(nycFullCityPreview()?nycPreviewBoroughAt(x,y):nycLandAt(x,y))||(activeMap==='nyc'&&withinManhattan(x,y)))continue;
      box(x,y,-2.7,34*streetWidth,stride+1,2,nycFullCityPreview()&&!nycLandAt(x,y)?'#3b5665':'#45565b');box(x,y,-1.6,26*streetWidth,stride+1,1,nycFullCityPreview()&&!nycLandAt(x,y)?'#304b5a':'#394b52')}
