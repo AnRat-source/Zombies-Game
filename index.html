@@ -7,11 +7,11 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.webmanifest?v=20261204-mobilehotfix" />
-  <link rel="icon" href="assets/icons/cityfall-siege.ico?v=20261204-mobilehotfix" sizes="any" />
-  <link rel="apple-touch-icon" href="assets/icons/cityfall-siege-180.png?v=20261204-mobilehotfix" />
+  <link rel="manifest" href="manifest.webmanifest?v=20261204-overlayfix" />
+  <link rel="icon" href="assets/icons/cityfall-siege.ico?v=20261204-overlayfix" sizes="any" />
+  <link rel="apple-touch-icon" href="assets/icons/cityfall-siege-180.png?v=20261204-overlayfix" />
 <title>OUTBREAK / CITYFALL — Siege & Skyline 3D</title>
-  <link rel="stylesheet" href="assets/style.css?v=20261204-mobilehotfix">
+  <link rel="stylesheet" href="assets/style.css?v=20261204-overlayfix">
 </head>
 <body>
 <div id="app">
@@ -60,11 +60,11 @@
   <aside class="inspector desktop-collapsed" id="inspector"><button class="mobile-panel-close" id="mobileIntelClose" type="button" aria-label="Close intelligence">×</button><div class="intel-tabs" role="tablist" aria-label="Intel pages"><button class="active" data-intel-page="situation" role="tab" aria-selected="true">SITUATION</button><button data-intel-page="unit" role="tab" aria-selected="false">UNIT</button></div><section class="intel-pane" id="intelSituationPane"><div class="eyebrow">INCIDENT OVERVIEW</div><h2 class="section-h" style="font-size:17px">Situation report</h2><p class="micro" id="sitrep" style="margin:8px 0 10px">Outbreak forecast: developing.</p><div class="boxpanel"><h3 class="panel-heading">MISSION OBJECTIVES</h3><div id="objectives"></div><div class="barrow"><div class="line"><span>Population surviving</span><span class="value" id="savedPct">0%</span></div><div class="progress-track"><div class="progress-fill" id="saveBar"></div></div></div><div class="barrow"><div class="line"><span>Containment integrity</span><span class="value" id="integrityPct">100%</span></div><div class="progress-track"><div class="progress-fill" id="integrityBar" style="background:#e0bf84"></div></div></div></div><div class="boxpanel" id="threatPanel"><h3 class="panel-heading">ADAPTIVE HORDE DIRECTOR</h3><div class="line"><span>Threat pressure</span><strong class="value" id="threatValue">1.00×</strong></div><div class="progress-track"><div id="threatBar" class="progress-fill" style="background:#e7a078;width:0%"></div></div><div class="line"><span id="threatBaselineLabel">Campaign baseline</span><strong class="value" id="campaignThreatValue">1.00×</strong></div><div class="line"><span>Next surge</span><strong class="value" id="nextWave">Awaiting outbreak</strong></div><div class="micro" id="waveDetail">Success raises infected numbers, speed, and gate damage. Empty streets trigger the next wave after five seconds.</div></div><div class="boxpanel" id="ammoPanel"><h3 class="panel-heading">AMMUNITION LOGISTICS</h3><div class="line"><span>Safe-zone stockpiles</span><strong class="value" id="safeAmmo">—</strong></div><div class="progress-track"><div id="safeAmmoBar" class="progress-fill" style="background:#86caa8;width:0%"></div></div><div class="line"><span>Field loadouts</span><strong class="value" id="fieldAmmo">—</strong></div><div class="micro" id="ammoDetail">Allocate building cards and stock safe zones to keep defenses supplied.</div></div><div class="boxpanel"><h3 class="panel-heading">DISTRICT OVERVIEW</h3><div class="miniwrap"><canvas id="minimap"></canvas></div><div class="legend"><span><i class="swatch" style="background:#e8e9c4"></i>Civilians</span><span><i class="swatch" style="background:#d96f67"></i>Infected</span><span><i class="swatch" style="background:#75d3c7"></i>Shelters</span></div></div><div class="boxpanel"><h3 class="panel-heading">FIELD RADIO</h3><div class="feed" id="radioFeed"></div></div></section><section class="intel-pane" id="intelUnitPane"><div class="eyebrow">DEPLOYED ASSET</div><h2 class="section-h" style="font-size:17px">Unit properties</h2><p class="micro" style="margin:8px 0 10px">Tap a unit, defense, gate, or shelter on the map to inspect it here.</p><div class="boxpanel unit-card"><h3 class="panel-heading">UNIT INSPECTOR</h3><div id="unitInspector"><div class="micro">Select a deployed unit to inspect performance, upgrade it, or recover resources.</div></div></div></section></aside>
 </div>
 </div>
-<script src="assets/polygon-mesh.js?v=20261204-mobilehotfix" defer></script>
-<script src="assets/wasm-sim.js?v=20261204-mobilehotfix" defer></script>
-<script src="assets/nyc-shore-data.js?v=20261204-mobilehotfix" defer></script>
-<script src="assets/nyc-road-data.js?v=20261204-mobilehotfix" defer></script>
-<script src="assets/app-install.js?v=20261204-mobilehotfix" defer></script>
-<script src="assets/game.js?v=20261204-mobilehotfix" defer></script>
+<script src="assets/polygon-mesh.js?v=20261204-overlayfix" defer></script>
+<script src="assets/wasm-sim.js?v=20261204-overlayfix" defer></script>
+<script src="assets/nyc-shore-data.js?v=20261204-overlayfix" defer></script>
+<script src="assets/nyc-road-data.js?v=20261204-overlayfix" defer></script>
+<script src="assets/app-install.js?v=20261204-overlayfix" defer></script>
+<script src="assets/game.js?v=20261204-overlayfix" defer></script>
 </body>
 </html>
