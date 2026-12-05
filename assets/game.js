@@ -23,7 +23,7 @@ function useEntityOverlay(){return deviceProfile.touch||batteryMode()}
 function performanceScale(){return settings.performance==='quality'?1:settings.performance==='battery'?.55:deviceProfile.constrained?.58:deviceProfile.touch?.78:1}
 const MAPS={
  classic:{name:'Cityfall Classic',desc:'Original expanding city and river districts.',x:BASE_X,y:BASE_Y,seed:2109,dx:222,dy:220,park:.115},
- manhattan:{name:'Manhattan · Local 3D Test',desc:'Bundled OpenFreeMap vector snapshot · local tiles · no live map requests.',x:BASE_X,y:BASE_Y,seed:2109,dx:222,dy:220,park:.115},
+ manhattan:{name:'Manhattan · 3D Operation',desc:'Bundled OpenFreeMap Manhattan · real building collision · playable outbreak operation.',x:BASE_X,y:BASE_Y,seed:2109,dx:222,dy:220,park:.115},
  nyc:{name:'New York City · 1:1 Campaign',desc:'Approximately meter-scale NYC geography · official Manhattan street centerlines · offline five-borough campaign.',x:[],y:[],seed:71119,dx:132,dy:132,park:.075},
  nyc_megascale:{name:'New York / Previous Megascale',desc:'Original 22,080-unit world kept unchanged for older saved operations.',x:[],y:[],seed:71119,dx:132,dy:132,park:.075},
  nyc_expanded:{name:'New York / Expanded 1.6×',desc:'Previous enlarged five-borough map, retained for existing save files.',x:[],y:[],seed:71119,dx:132,dy:132,park:.075},
@@ -383,8 +383,8 @@ function nycCoastPath(c,allBoroughs=false){const scale=nycScale();for(const b of
 
 // Classic is the fast, familiar default. NYC remains an opt-in map choice.
 let activeMap='classic',chosenMap='classic';
-// The local OpenFreeMap experiment intentionally stays separate from the
-// canvas simulation until its coordinate handoff is ready.
+// The local OpenFreeMap operation owns its real-map simulation and collision
+// loop, separate from the established canvas campaign save format.
 let openFreeMapTestActive=false,openFreeMapTestGeneration=0;
 const validMap=id=>Object.hasOwn(MAPS,id)?id:'classic';
 let W=2400,H=1560,VIS_W=2400,VIS_H=1560,XROADS=BASE_X.slice(),YROADS=BASE_Y.slice(),VIS_XROADS=BASE_X.slice(),VIS_YROADS=BASE_Y.slice();
@@ -2978,7 +2978,7 @@ function keydown(e){if(!$('slotsOverlay').classList.contains('hidden')){if(e.key
 window.addEventListener('keydown',keydown);window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());
 window.addEventListener('keydown',e=>{
  if(!openFreeMapTestActive)return;
- if(e.key==='Escape')leaveManhattanTest();
+ if(e.key==='Escape')leaveManhattanOperation();
  e.preventDefault();
  e.stopImmediatePropagation();
 },true);
@@ -3045,7 +3045,7 @@ function renderMapOptions(){
   wrap.append(b);
  }
  const descriptions={
-  manhattan:'Clean-slate Manhattan test: a local OpenFreeMap vector snapshot with real roads, shoreline geometry, and 3D building extrusions. It does not call a live tile API. The simulation handoff comes after this visual baseline is approved.',
+  manhattan:'Playable Manhattan operation: a local OpenFreeMap vector snapshot with real roads, 3D building extrusions, building-footprint collision, civilian evacuation, rooftop defenses, and escalating infected waves. It does not call a live tile API.',
   nyc:'Real-scale New York: approximately 49 × 49 km. Manhattan roads use official NYC Street Centerline vectors, and buildings are placed inside those street-defined blocks. The five-borough shoreline remains game-authored and offline.',
   nyc_megascale:'Previous 22,080-unit NYC megascale, unchanged for older saves.',
   nyc_expanded:'Previous 1.6× five-borough layout, unchanged for older saves.',
@@ -3053,7 +3053,7 @@ function renderMapOptions(){
   nyc_legacy:'Previous compact New York district layout, retained for older saved campaigns.'
  };
  $('mapDescription').textContent=descriptions[chosenMap]||'Original procedural map. Each district expands without moving existing structures.';
- $('playBtn').textContent=chosenMap==='manhattan'?'OPEN MANHATTAN TEST →':'START NEW CAMPAIGN →';
+ $('playBtn').textContent=chosenMap==='manhattan'?'START MANHATTAN OPERATION →':'START NEW CAMPAIGN →';
 }
 function openMapMenu(){if(!$('introOverlay').classList.contains('hidden'))return;if(!confirm('Return to map selection? Save your current state first if you want to return to it.'))return;if(phase==='live')togglePause();chosenMap=activeMap;renderMapOptions();$('modalOverlay').classList.add('hidden');$('introOverlay').classList.remove('hidden');$('continueBtn').style.display=readSave()?'':'none';$('continueEndlessBtn').style.display=readEndlessCheckpoint()?'':'none';closeDrawers()}
 function openSlots(mode){slotMode=mode;slotReturnPhase=phase;slotBusy=false;if(phase==='live'){phase='paused';updateButtons();renderUI(true)}closeDrawers();$('slotTitle').textContent=mode==='save'?'SAVE GAME':'LOAD GAME';$('slotHint').textContent=mode==='save'?'Choose a slot to store the current city, civilians, waves, units and budget. You can also export a portable backup.':'Choose a saved operation or import a backup file. Active outbreaks load paused.';$('slotExport').style.display=mode==='save'?'':'none';$('slotImport').style.display=mode==='load'?'':'none';$('slotMessage').textContent='';$('slotsOverlay').classList.remove('hidden');renderSlots()}
@@ -3063,7 +3063,7 @@ async function handleSlot(i,occupied){if(slotBusy)return;if(slotMode==='save'&&o
 $('saveGameBtn').onclick=$('sideSaveBtn').onclick=()=>openSlots('save');$('loadGameBtn').onclick=$('sideLoadBtn').onclick=$('introLoadBtn').onclick=()=>openSlots('load');$('mapsBtn').onclick=$('sideMapsBtn').onclick=openMapMenu;$('slotClose').onclick=()=>closeSlots();$('slotExport').onclick=exportSave;$('slotImport').onclick=()=>$('slotFile').click();$('slotFile').onchange=()=>importSave($('slotFile').files[0]);
 renderMapOptions();
 
-function setManhattanTestStatus(text,error=false){
+function setManhattanOperationStatus(text,error=false){
  const el=$('openFreeMapStatus');
  el.textContent=text;
  el.classList.toggle('error',Boolean(error));
@@ -3080,7 +3080,7 @@ function waitForOpenFreeMap(){
   window.addEventListener('cityfall:openfreemap-api-ready',ready,{once:true});
  });
 }
-async function startManhattanTest(){
+async function startManhattanOperation(){
  if(openFreeMapTestActive)return;
  const generation=++openFreeMapTestGeneration;
  openFreeMapTestActive=true;
@@ -3092,19 +3092,18 @@ async function startManhattanTest(){
  $('modalOverlay').classList.add('hidden');
  $('openFreeMapTest').classList.add('active');
  $('openFreeMapTest').setAttribute('aria-hidden','false');
- setManhattanTestStatus('Loading the bundled 3D Manhattan map…');
+ setManhattanOperationStatus('Loading the bundled 3D Manhattan operation…');
  try{
   const api=await waitForOpenFreeMap();
   if(!openFreeMapTestActive||generation!==openFreeMapTestGeneration)return;
   await api.activate($('openFreeMapCanvas'));
   if(!openFreeMapTestActive||generation!==openFreeMapTestGeneration){api.deactivate();return}
-  const stats=api.diagnostics();
-  setManhattanTestStatus(stats.collisionReady&&stats.collisionFootprints?'Local map ready. '+stats.collisionFootprints.toLocaleString()+' real building footprints are active as walk collision.':'Local map ready. Indexing real building footprints for walker collision…');
+  api.startOperation();
  }catch(error){
-  if(openFreeMapTestActive&&generation===openFreeMapTestGeneration)setManhattanTestStatus('Could not load the local 3D map: '+error.message,true);
+  if(openFreeMapTestActive&&generation===openFreeMapTestGeneration)setManhattanOperationStatus('Could not load the local 3D map: '+error.message,true);
  }
 }
-function leaveManhattanTest(){
+function leaveManhattanOperation(){
  if(!openFreeMapTestActive)return;
  openFreeMapTestActive=false;
  openFreeMapTestGeneration++;
@@ -3121,47 +3120,16 @@ function leaveManhattanTest(){
  $('continueBtn').style.display=readSave()?'':'none';
  $('continueEndlessBtn').style.display=readEndlessCheckpoint()?'':'none';
 }
-async function toggleManhattanSafeZone(){
- try{
-  const api=await waitForOpenFreeMap();
-  const armed=api.setPlacementArmed(!api.placementArmed);
-  setManhattanTestStatus(armed?'Tap the map to place a 165 m test safe zone.':'Safe-zone placement cancelled.');
- }catch(error){setManhattanTestStatus(error.message,true)}
-}
-async function toggleManhattanCollisionProbe(){
- try{
-  const api=await waitForOpenFreeMap();
-  const armed=api.setCollisionProbeArmed(!api.collisionProbeArmed);
-  setManhattanTestStatus(armed?'Tap a building or street: the walker uses the real building footprint as a solid obstacle.':'Walker collision test cancelled.');
- }catch(error){setManhattanTestStatus(error.message,true)}
-}
-function clearManhattanSafeZone(){
- const api=window.CityfallOpenFreeMap;
- api?.clearSafeZone();
- api?.clearCollisionProbe();
- setManhattanTestStatus('Test overlays cleared. Real building collision remains active.');
-}
-window.addEventListener('cityfall:manhattan-zone-placed',()=>setManhattanTestStatus('Test safe zone placed. It is drawn as a local MapLibre layer.'));
-window.addEventListener('cityfall:building-collision-index',event=>{
- if(!openFreeMapTestActive)return;
- const count=event.detail?.footprints||0;
- if(count)setManhattanTestStatus('Local map ready. '+count.toLocaleString()+' real building footprints are active as walk collision.');
+window.addEventListener('cityfall:manhattan-map-error',event=>{
+ console.warn('Local Manhattan map tile error',event.detail);
+ if(openFreeMapTestActive)setManhattanOperationStatus('A local Manhattan tile could not load. Check this device has the bundled files.',true);
 });
-window.addEventListener('cityfall:collision-probe',event=>{
- const result=event.detail;
- setManhattanTestStatus(result.blocked?(result.snapped?'Real building collision blocked the walker and snapped it '+Math.round(result.distance)+' m to walkable ground.':'A real building blocked the walker, but no nearby walkable ground was found.'):'That point is already walkable ground.');
-});
-window.addEventListener('cityfall:manhattan-map-error',event=>console.warn('Local Manhattan map tile error',event.detail));
-$('ofmPlaceSafeBtn').onclick=toggleManhattanSafeZone;
-$('ofmCollisionProbeBtn').onclick=toggleManhattanCollisionProbe;
-$('ofmClearSafeBtn').onclick=clearManhattanSafeZone;
-$('ofmResetViewBtn').onclick=()=>window.CityfallOpenFreeMap?.resetCamera();
-$('ofmReturnBtn').onclick=leaveManhattanTest;
+$('ofmReturnBtn').onclick=leaveManhattanOperation;
 
 $('playBtn').onclick=()=>{
  audioReady();
  effectSound('ui');
- if(chosenMap==='manhattan'){startManhattanTest();return}
+ if(chosenMap==='manhattan'){startManhattanOperation();return}
  clearEndlessCheckpoint();
  reset(0,{mapId:chosenMap}).then(()=>notify('Stage 1 ready. Build your first shelter.'));
 };
