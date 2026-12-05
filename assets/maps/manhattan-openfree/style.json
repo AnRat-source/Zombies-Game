@@ -1,0 +1,241 @@
+{
+  "version": 8,
+  "name": "Cityfall Manhattan Offline",
+  "metadata": {
+    "cityfall:offline-package": true,
+    "cityfall:coverage": "Lower and central Manhattan, zooms 10–14",
+    "cityfall:attribution": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
+  },
+  "sources": {
+    "openfreemap-manhattan": {
+      "type": "vector",
+      "tiles": [
+        "tiles/{z}/{x}/{y}.pbf"
+      ],
+      "minzoom": 10,
+      "maxzoom": 14,
+      "bounds": [
+        -74.03,
+        40.693,
+        -73.93,
+        40.817
+      ],
+      "attribution": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#071c2b"
+      }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "openfreemap-manhattan",
+      "source-layer": "water",
+      "paint": {
+        "fill-color": "#0e4b70",
+        "fill-opacity": 1
+      }
+    },
+    {
+      "id": "waterway",
+      "type": "line",
+      "source": "openfreemap-manhattan",
+      "source-layer": "waterway",
+      "paint": {
+        "line-color": "#1d7596",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          10,
+          0.5,
+          14,
+          2
+        ]
+      }
+    },
+    {
+      "id": "landcover",
+      "type": "fill",
+      "source": "openfreemap-manhattan",
+      "source-layer": "landcover",
+      "paint": {
+        "fill-color": "#183c40",
+        "fill-opacity": 0.92
+      }
+    },
+    {
+      "id": "parks",
+      "type": "fill",
+      "source": "openfreemap-manhattan",
+      "source-layer": "landcover",
+      "filter": [
+        "match",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "park",
+          "wood",
+          "grass",
+          "cemetery"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "fill-color": "#306d58",
+        "fill-opacity": 0.82
+      }
+    },
+    {
+      "id": "road-casing",
+      "type": "line",
+      "source": "openfreemap-manhattan",
+      "source-layer": "transportation",
+      "filter": [
+        "all",
+        [
+          "!=",
+          [
+            "get",
+            "brunnel"
+          ],
+          "tunnel"
+        ],
+        [
+          "!=",
+          [
+            "get",
+            "class"
+          ],
+          "path"
+        ]
+      ],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#162832",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          10,
+          0.8,
+          14,
+          5.6
+        ]
+      }
+    },
+    {
+      "id": "road-surface",
+      "type": "line",
+      "source": "openfreemap-manhattan",
+      "source-layer": "transportation",
+      "filter": [
+        "all",
+        [
+          "!=",
+          [
+            "get",
+            "brunnel"
+          ],
+          "tunnel"
+        ],
+        [
+          "!=",
+          [
+            "get",
+            "class"
+          ],
+          "path"
+        ]
+      ],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#667d84",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          10,
+          0.35,
+          14,
+          3.2
+        ],
+        "line-opacity": 0.98
+      }
+    },
+    {
+      "id": "building-shadow",
+      "type": "fill-extrusion",
+      "source": "openfreemap-manhattan",
+      "source-layer": "building",
+      "minzoom": 12,
+      "paint": {
+        "fill-extrusion-color": "#6f9199",
+        "fill-extrusion-height": [
+          "coalesce",
+          [
+            "to-number",
+            [
+              "get",
+              "render_height"
+            ]
+          ],
+          [
+            "to-number",
+            [
+              "get",
+              "height"
+            ]
+          ],
+          6
+        ],
+        "fill-extrusion-base": [
+          "coalesce",
+          [
+            "to-number",
+            [
+              "get",
+              "render_min_height"
+            ]
+          ],
+          [
+            "to-number",
+            [
+              "get",
+              "min_height"
+            ]
+          ],
+          0
+        ],
+        "fill-extrusion-opacity": 0.98,
+        "fill-extrusion-vertical-gradient": true
+      }
+    }
+  ]
+}
