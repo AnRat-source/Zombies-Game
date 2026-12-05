@@ -3098,7 +3098,8 @@ async function startManhattanTest(){
   if(!openFreeMapTestActive||generation!==openFreeMapTestGeneration)return;
   await api.activate($('openFreeMapCanvas'));
   if(!openFreeMapTestActive||generation!==openFreeMapTestGeneration){api.deactivate();return}
-  setManhattanTestStatus('Local map ready. Pan, rotate, and pitch it; place a test safe zone when ready.');
+  const stats=api.diagnostics();
+  setManhattanTestStatus(stats.collisionReady&&stats.collisionFootprints?'Local map ready. '+stats.collisionFootprints.toLocaleString()+' real building footprints are active as walk collision.':'Local map ready. Indexing real building footprints for walker collision…');
  }catch(error){
   if(openFreeMapTestActive&&generation===openFreeMapTestGeneration)setManhattanTestStatus('Could not load the local 3D map: '+error.message,true);
  }
@@ -3127,13 +3128,32 @@ async function toggleManhattanSafeZone(){
   setManhattanTestStatus(armed?'Tap the map to place a 165 m test safe zone.':'Safe-zone placement cancelled.');
  }catch(error){setManhattanTestStatus(error.message,true)}
 }
+async function toggleManhattanCollisionProbe(){
+ try{
+  const api=await waitForOpenFreeMap();
+  const armed=api.setCollisionProbeArmed(!api.collisionProbeArmed);
+  setManhattanTestStatus(armed?'Tap a building or street: the walker uses the real building footprint as a solid obstacle.':'Walker collision test cancelled.');
+ }catch(error){setManhattanTestStatus(error.message,true)}
+}
 function clearManhattanSafeZone(){
- window.CityfallOpenFreeMap?.clearSafeZone();
- setManhattanTestStatus('Test safe zone cleared. The local map remains active.');
+ const api=window.CityfallOpenFreeMap;
+ api?.clearSafeZone();
+ api?.clearCollisionProbe();
+ setManhattanTestStatus('Test overlays cleared. Real building collision remains active.');
 }
 window.addEventListener('cityfall:manhattan-zone-placed',()=>setManhattanTestStatus('Test safe zone placed. It is drawn as a local MapLibre layer.'));
+window.addEventListener('cityfall:building-collision-index',event=>{
+ if(!openFreeMapTestActive)return;
+ const count=event.detail?.footprints||0;
+ if(count)setManhattanTestStatus('Local map ready. '+count.toLocaleString()+' real building footprints are active as walk collision.');
+});
+window.addEventListener('cityfall:collision-probe',event=>{
+ const result=event.detail;
+ setManhattanTestStatus(result.blocked?(result.snapped?'Real building collision blocked the walker and snapped it '+Math.round(result.distance)+' m to walkable ground.':'A real building blocked the walker, but no nearby walkable ground was found.'):'That point is already walkable ground.');
+});
 window.addEventListener('cityfall:manhattan-map-error',event=>console.warn('Local Manhattan map tile error',event.detail));
 $('ofmPlaceSafeBtn').onclick=toggleManhattanSafeZone;
+$('ofmCollisionProbeBtn').onclick=toggleManhattanCollisionProbe;
 $('ofmClearSafeBtn').onclick=clearManhattanSafeZone;
 $('ofmResetViewBtn').onclick=()=>window.CityfallOpenFreeMap?.resetCamera();
 $('ofmReturnBtn').onclick=leaveManhattanTest;
